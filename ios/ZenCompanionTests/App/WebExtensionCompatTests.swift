@@ -410,6 +410,61 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertTrue(context.evaluateScript("has && added.length === 0").toBool())
     }
 
+    func testExtensionPagesWaitForTheBackground() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var timers = [];
+        function setTimeout(f) { timers.push(f); return timers.length; }
+        function clearTimeout() {}
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/popup.html" };
+        var started = false, sent = [], replies = [];
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          onMessage: { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } },
+          sendMessage: function () {
+            var message = typeof arguments[0] === "string" ? arguments[1] : arguments[0];
+            sent.push(message);
+            if (!started) return Promise.resolve(undefined);
+            return Promise.resolve(message.__zbrowserPing ? true : "ready");
+          }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("chrome.runtime.sendMessage('x', { type: 'CLIENT_INIT' }).then(function (r) { replies.push(r); });")
+        XCTAssertEqual(context.evaluateScript("sent.length").toInt32(), 1, "only the check went out")
+        context.evaluateScript("started = true; var due = timers; timers = []; due.forEach(function (f) { f(); });")
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("JSON.stringify(replies)").toString(), "[\"ready\"]")
+        XCTAssertEqual(context.evaluateScript("sent[sent.length - 1].type").toString(), "CLIENT_INIT")
+        XCTAssertTrue(context.evaluateScript("__zbrowserLastError").toString().hasPrefix("runtime.sendMessage: waited "))
+    }
+
+    func testTheBackgroundAnswersThePagesCheck() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/_generated_background_page.html" };
+        var added = [], sent = 0;
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          onMessage: { addListener: function (f) { added.push(f); }, removeListener: function () {}, hasListener: function () { return false; } },
+          sendMessage: function () { sent++; return Promise.resolve("direct"); }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("""
+        var check = added[0]({ __zbrowserPing: true });
+        var other = added[0]({ type: "CLIENT_INIT" });
+        chrome.runtime.sendMessage({ type: "X" });
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("typeof check.then === 'function' && other === undefined").toBool())
+        XCTAssertEqual(context.evaluateScript("sent").toInt32(), 1, "the background's own messages aren't held")
+    }
+
     func testCommentsAreTakenOutsideStringsOnly() {
         XCTAssertEqual(
             ExtensionCompatLayer.withoutComments("{\"a\": \"/* x */ \\\" // y\" // z\n}"),

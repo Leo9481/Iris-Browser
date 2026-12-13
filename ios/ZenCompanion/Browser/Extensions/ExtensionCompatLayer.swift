@@ -399,6 +399,13 @@ enum ExtensionCompatLayer {
       } catch (e) {}
       var asked = [].concat(manifest.permissions || [], manifest.optional_permissions || []);
       function asks(name) { return asked.indexOf(name) >= 0; }
+      var isExtensionPage = typeof document !== "undefined" && typeof location !== "undefined"
+        && /-extension:$/.test(location.protocol);
+      var backgroundPage = manifest.background && typeof manifest.background.page === "string"
+        ? manifest.background.page.replace(/^\//, "") : "";
+      var isBackgroundPage = typeof document === "undefined"
+        || where === "_generated_background_page.html"
+        || (backgroundPage !== "" && where === backgroundPage);
 
       function formatValue(v) {
         if (v instanceof Error) {
@@ -692,6 +699,9 @@ enum ExtensionCompatLayer {
             var wrapper = originals.get(listener);
             if (!wrapper) {
               wrapper = function (message) {
+                if (message && typeof message === "object" && message.__zbrowserPing === true) {
+                  try { return listener.apply(this, arguments); } catch (e) { return undefined; }
+                }
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? " (" + message.type.slice(0, 60) + ")" : "";
                 var result;
@@ -731,9 +741,70 @@ enum ExtensionCompatLayer {
         } catch (e) {}
       }
 
+      // A popup can open before the background has added its listeners,
+      // and WebKit then answers its first message with nothing, which
+      // extensions take as broken. Extension pages hold their messages
+      // until the background answers a check.
+      var backgroundReady = false, waitingForBackground = null;
+      function waitForBackground(orig, self) {
+        if (waitingForBackground) return waitingForBackground;
+        var started = Date.now(), tries = 0;
+        waitingForBackground = new Promise(function (resolve) {
+          var finished = false;
+          function finish(note) {
+            if (finished) return;
+            finished = true;
+            backgroundReady = true;
+            if (note) report(note);
+            resolve();
+          }
+          function seconds() { return ((Date.now() - started) / 1000).toFixed(1); }
+          function again() {
+            if (finished) return;
+            if (Date.now() - started >= 10000) {
+              finish("runtime.sendMessage: the background didn't answer for 10 seconds");
+            } else {
+              setTimeout(attempt, 250);
+            }
+          }
+          function attempt() {
+            if (finished) return;
+            tries++;
+            var ping;
+            try { ping = orig.call(self, { __zbrowserPing: true }); } catch (e) { ping = null; }
+            if (!ping || typeof ping.then !== "function") { finish(null); return; }
+            var settled = false;
+            var timer = setTimeout(function () { if (!settled) { settled = true; again(); } }, 2000);
+            ping.then(function (reply) {
+              if (reply !== undefined) {
+                finish(tries > 1 ? "runtime.sendMessage: waited " + seconds() + " s for the background to start" : null);
+              } else if (!settled) { settled = true; clearTimeout(timer); again(); }
+            }, function () {
+              if (!settled) { settled = true; clearTimeout(timer); again(); }
+            });
+          }
+          if (typeof setTimeout !== "function") { finish(null); return; }
+          attempt();
+        });
+        return waitingForBackground;
+      }
+
       function wrapMessaging(runtime) {
         if (!runtime) return;
         wrapListenerEvent(runtime, "runtime.onMessage");
+        if (isBackgroundPage) {
+          // Answers the pages' check once its scripts have all run.
+          try {
+            var loaded = new Promise(function (resolve) {
+              if (typeof document === "undefined" || document.readyState === "complete") { resolve(true); return; }
+              g.addEventListener("load", function () { resolve(true); }, { once: true });
+            });
+            runtime.onMessage.addListener(function (message) {
+              if (message && typeof message === "object" && message.__zbrowserPing === true) return loaded;
+              return undefined;
+            });
+          } catch (e) {}
+        }
         var wrapMethod = function (methodName, wrapperFactory) {
           var fn = runtime[methodName];
           if (typeof fn !== "function" || fn.__zbrowser) return;
@@ -750,7 +821,7 @@ enum ExtensionCompatLayer {
           } catch (e) {}
         };
         wrapMethod("sendMessage", function (orig) {
-          return function () {
+          var watched = function () {
             var args = Array.prototype.slice.call(arguments);
             var lastIdx = args.length - 1;
             var hasCallback = lastIdx >= 0 && typeof args[lastIdx] === "function";
@@ -804,6 +875,16 @@ enum ExtensionCompatLayer {
               }
             }
             return result;
+          };
+          return function () {
+            if (!isExtensionPage || isBackgroundPage || backgroundReady) return watched.apply(this, arguments);
+            var self = this, args = arguments;
+            var wait = waitForBackground(orig, self);
+            if (args.length > 0 && typeof args[args.length - 1] === "function") {
+              wait.then(function () { watched.apply(self, args); });
+              return undefined;
+            }
+            return wait.then(function () { return watched.apply(self, args); });
           };
         });
         wrapMethod("connect", function (orig) {
