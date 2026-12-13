@@ -79,47 +79,56 @@ final class WebExtensionCompatTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    func testAServiceWorkerRunsTheLayerFirst() throws {
+    func testAServiceWorkerRunsAsABackgroundPage() throws {
         let folder = try newFolder()
         try Data(#"{"manifest_version":3,"background":{"service_worker":"js/bg.js"}}"#.utf8)
             .write(to: folder.appendingPathComponent("manifest.json"))
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
-        XCTAssertEqual(background["service_worker"] as? String, "js/zbrowser-compat-worker.js")
+        XCTAssertNil(background["service_worker"])
         XCTAssertNil(background["persistent"])
-        let wrapper = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertTrue(wrapper.contains("importScripts(\"/zbrowser-compat.js\")"))
-        XCTAssertTrue(wrapper.contains("importScripts(\"/js/bg.js\")"))
-        XCTAssertTrue(wrapper.contains("catch (e)"))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("zbrowser-compat.js").path))
-        // Again keeps the same service worker and original target.
+        XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "js/bg.js"])
+        let environment = try String(contentsOf: folder.appendingPathComponent("zbrowser-worker-env.js"), encoding: .utf8)
+        XCTAssertTrue(environment.contains(#"["/js/"][0]"#))
+        // Again changes nothing.
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let again = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
-        XCTAssertEqual(again["service_worker"] as? String, "js/zbrowser-compat-worker.js")
-        let upgraded = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertEqual(upgraded, wrapper)
+        XCTAssertEqual(again["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "js/bg.js"])
     }
 
-    func testLegacyServiceWorkerWrapperUpgradesCleanly() throws {
+    func testAnEarlierWorkerWrapperBecomesABackgroundPage() throws {
         let folder = try newFolder()
         try Data(#"{"manifest_version":3,"background":{"service_worker":"zbrowser-compat-worker.js"}}"#.utf8)
             .write(to: folder.appendingPathComponent("manifest.json"))
-        try Data("importScripts(\"/zbrowser-compat.js\", \"/background.js\");\n".utf8)
+        try Data("// zbrowser-original: background.js\nimportScripts(\"/zbrowser-compat.js\");\n".utf8)
             .write(to: folder.appendingPathComponent("zbrowser-compat-worker.js"))
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
-        let upgraded = try String(contentsOf: folder.appendingPathComponent("zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertTrue(upgraded.contains("// zbrowser-original: background.js"))
-        XCTAssertTrue(upgraded.contains("importScripts(\"/background.js\")"))
-        XCTAssertTrue(upgraded.contains("catch (e)"))
+        let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
+        XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "background.js"])
+        XCTAssertNil(background["service_worker"])
     }
 
-    func testAModuleWorkerImportsTheLayerFirst() throws {
+    func testAModuleWorkerRunsInAPageAfterTheLayer() throws {
         let folder = try newFolder()
-        try Data(#"{"background":{"service_worker":"bg.js","type":"module"}}"#.utf8)
+        try Data(#"{"manifest_version":3,"background":{"service_worker":"bg.js","type":"module"}}"#.utf8)
             .write(to: folder.appendingPathComponent("manifest.json"))
         try ExtensionCompatLayer.apply(to: folder)
-        let wrapper = try String(contentsOf: folder.appendingPathComponent("zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertEqual(wrapper, "// zbrowser-original: bg.js\nimport \"/zbrowser-compat.js\";\nimport \"/bg.js\";\n")
+        let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
+        XCTAssertEqual(background["page"] as? String, "zbrowser-background.html")
+        XCTAssertNil(background["type"])
+        XCTAssertNil(background["service_worker"])
+        let page = try String(contentsOf: folder.appendingPathComponent("zbrowser-background.html"), encoding: .utf8)
+        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><script src="/zbrowser-worker-env.js"></script><script type="module" src="/bg.js"></script>"#))
+    }
+
+    func testFirefoxBackgroundScriptsWinOverTheWorker() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"background":{"service_worker":"sw.js","scripts":["bg.js"]}}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        try ExtensionCompatLayer.apply(to: folder)
+        let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
+        XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "bg.js"])
+        XCTAssertNil(background["service_worker"])
     }
 
     func testBackgroundScriptsAndPagesGetTheLayerAndBecomeNonPersistent() throws {

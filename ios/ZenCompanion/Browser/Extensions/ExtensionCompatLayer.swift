@@ -15,6 +15,10 @@ import Foundation
 enum ExtensionCompatLayer {
     static let scriptName = "zbrowser-compat.js"
     static let workerName = "zbrowser-compat-worker.js"
+    /// Stand-ins for a service worker's own features, for one run as a page.
+    static let workerEnvironmentName = "zbrowser-worker-env.js"
+    /// The background page a module service worker runs in.
+    static let backgroundPageName = "zbrowser-background.html"
     /// An empty page of the extension's own, to read its error log from.
     static let errorsPage = "zbrowser-errors.html"
     static let tag = "<script src=\"/\(scriptName)\"></script>"
@@ -50,27 +54,34 @@ enum ExtensionCompatLayer {
                 scripts.insert(scriptName, at: 0)
                 background["scripts"] = scripts
             }
-            if let worker = background["service_worker"] as? String,
+            if background["service_worker"] != nil, let scripts = background["scripts"] as? [String],
+               scripts.contains(where: { $0 != scriptName }) {
+                // Made for Firefox as well: its background scripts are used.
+                background["service_worker"] = nil
+            } else if let worker = background["service_worker"] as? String,
                let path = packagePath(worker), isPlain(path) {
+                // An app without Apple's browser entitlement has no service
+                // workers in its web views, so WebKit can't start one: the
+                // worker runs as a background page instead, with stand-ins
+                // for what only workers have.
                 let isModule = (background["type"] as? String) == "module"
-                let originalPath: String?
-                let wrapper: String
-                if (path as NSString).lastPathComponent == workerName {
-                    wrapper = path
-                    originalPath = existingWorkerTarget(in: folder.appendingPathComponent(wrapper))
-                } else {
-                    let folderPath = (path as NSString).deletingLastPathComponent
-                    wrapper = folderPath.isEmpty ? workerName : folderPath + "/" + workerName
-                    originalPath = path
-                }
-                if let original = originalPath, isPlain(original) {
-                    let body = workerWrapper(original: original, isModule: isModule)
-                    let wrapperURL = folder.appendingPathComponent(wrapper)
-                    try FileManager.default.createDirectory(
-                        at: wrapperURL.deletingLastPathComponent(), withIntermediateDirectories: true
-                    )
-                    try Data(body.utf8).write(to: wrapperURL)
-                    background["service_worker"] = wrapper
+                let original: String? = (path as NSString).lastPathComponent == workerName
+                    ? existingWorkerTarget(in: folder.appendingPathComponent(path))
+                    : path
+                if let original, isPlain(original) {
+                    let directory = (original as NSString).deletingLastPathComponent
+                    try Data(workerEnvironment(base: directory).utf8)
+                        .write(to: folder.appendingPathComponent(workerEnvironmentName))
+                    background["service_worker"] = nil
+                    background["type"] = nil
+                    if isModule {
+                        try Data(moduleBackgroundPage(original: original).utf8)
+                            .write(to: folder.appendingPathComponent(backgroundPageName))
+                        background["page"] = backgroundPageName
+                        background["scripts"] = nil
+                    } else {
+                        background["scripts"] = [scriptName, workerEnvironmentName, original]
+                    }
                 }
             } else if background["page"] != nil || background["scripts"] != nil,
                       (manifest["manifest_version"] as? Int ?? 2) < 3 {
@@ -91,6 +102,71 @@ enum ExtensionCompatLayer {
         try output.write(to: manifestURL)
         try addTag(toPagesIn: folder, popups: popups)
         return true
+    }
+
+    /// A page that runs a module service worker after the layer.
+    static func moduleBackgroundPage(original: String) -> String {
+        "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>"
+            + "<script type=\"module\" src=\"/\(original)\"></script></head><body></body></html>\n"
+    }
+
+    /// What a service worker has that a page doesn't: `importScripts`
+    /// (relative to the worker's folder, [base]), `skipWaiting`, `clients`,
+    /// `registration`, and its `install` and `activate` events.
+    static func workerEnvironment(base: String) -> String {
+        let folder = base.isEmpty ? "/" : "/" + base + "/"
+        let quoted = (try? JSONSerialization.data(withJSONObject: [folder], options: [.withoutEscapingSlashes]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"/\"]"
+        return """
+        /* Z-Browser: this extension's service worker runs as a background page. */
+        (function () {
+          "use strict";
+          var g = globalThis;
+          var base = location.protocol + "//" + location.host + \(quoted)[0];
+          function done() { return Promise.resolve(); }
+          if (typeof g.importScripts !== "function") {
+            g.importScripts = function () {
+              for (var i = 0; i < arguments.length; i++) {
+                var src = new URL(String(arguments[i]), base).href;
+                if (document.readyState === "loading") {
+                  document.write('<script src="' + src.replace(/"/g, "&quot;") + '"><\\/script>');
+                } else if (typeof g.__zbrowserReport === "function") {
+                  g.__zbrowserReport("importScripts(" + src + ") came after the background started");
+                }
+              }
+            };
+          }
+          if (typeof g.skipWaiting !== "function") g.skipWaiting = done;
+          if (!g.clients) {
+            g.clients = {
+              claim: done,
+              get: function () { return Promise.resolve(undefined); },
+              matchAll: function () { return Promise.resolve([]); },
+              openWindow: function () { return Promise.resolve(null); }
+            };
+          }
+          if (!g.registration) {
+            g.registration = {
+              scope: base,
+              update: done,
+              unregister: function () { return Promise.resolve(false); },
+              showNotification: done,
+              getNotifications: function () { return Promise.resolve([]); }
+            };
+          }
+          // A worker's first start: its install and activate events.
+          g.addEventListener("load", function () {
+            ["install", "activate"].forEach(function (type) {
+              try {
+                var event = new Event(type);
+                event.waitUntil = function () {};
+                g.dispatchEvent(event);
+              } catch (e) {}
+            });
+          });
+        })();
+
+        """
     }
 
     /// Generates the service worker wrapper that runs `zbrowser-compat.js`
@@ -583,6 +659,11 @@ enum ExtensionCompatLayer {
 
       // Labels already reported as answered with nothing, once each.
       var silentlyAnswered = {};
+      var isBackground = where === "background"
+        || /(^|\/)_generated_background_page\.html$|(^|\/)zbrowser-background\.html$/.test(where)
+        || (manifest.background && manifest.background.page === where);
+      // Message kinds the background got and left without a reply, once each.
+      var unanswered = {};
       // A listener that throws, or whose promise fails, is kept too:
       // the extension's own message code often swallows it.
       function wrapListenerEvent(owner, label) {
@@ -591,6 +672,7 @@ enum ExtensionCompatLayer {
           if (!evt || typeof evt.addListener !== "function" || evt.addListener.__zbrowser) return;
           var originals = typeof WeakMap === "function" ? new WeakMap() : null;
           if (!originals) return;
+          var replies = typeof setTimeout === "function" ? new WeakMap() : null;
           var add = evt.addListener, remove = evt.removeListener, has = evt.hasListener;
           var wrappedAdd = function (listener) {
             if (typeof listener !== "function") return add.apply(this, arguments);
@@ -599,13 +681,34 @@ enum ExtensionCompatLayer {
               wrapper = function (message) {
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? " (" + message.type.slice(0, 60) + ")" : "";
+                var args = Array.prototype.slice.call(arguments);
+                var track = isBackground && kind && replies;
+                var state = null;
+                if (track) {
+                  state = replies.get(message);
+                  if (!state) {
+                    state = { replied: false };
+                    replies.set(message, state);
+                    setTimeout(function () {
+                      if (!state.replied && !unanswered[kind]) {
+                        unanswered[kind] = true;
+                        report(label + kind + ": the background left it without a reply");
+                      }
+                    }, 0);
+                  }
+                  if (typeof args[2] === "function") {
+                    var respond = args[2];
+                    args[2] = function () { state.replied = true; return respond.apply(this, arguments); };
+                  }
+                }
                 var result;
                 try {
-                  result = listener.apply(this, arguments);
+                  result = listener.apply(this, args);
                 } catch (e) {
                   report(label + kind + " listener threw: " + formatValue(e));
                   throw e;
                 }
+                if (state && (result === true || (result && typeof result.then === "function"))) state.replied = true;
                 if (result && typeof result.then === "function") {
                   try {
                     result.then(null, function (err) {
@@ -769,6 +872,17 @@ enum ExtensionCompatLayer {
             ARM: "arm", ARM64: "arm64", X86_32: "x86-32", X86_64: "x86-64", MIPS: "mips", MIPS64: "mips64"
           });
           wrapMessaging(runtime);
+          if (typeof runtime.reload === "function" && !runtime.reload.__zbrowser) {
+            var origReload = runtime.reload;
+            var heldReload = function () {
+              var self = this, args = arguments;
+              report("runtime.reload: the extension restarted itself");
+              if (typeof setTimeout !== "function") return origReload.apply(self, args);
+              setTimeout(function () { origReload.apply(self, args); }, 500);
+            };
+            heldReload.__zbrowser = true;
+            defineOn(runtime, "reload", heldReload);
+          }
         }
         if (api.extension) {
           fill(api.extension, "isAllowedFileSchemeAccess", resolved(false));
