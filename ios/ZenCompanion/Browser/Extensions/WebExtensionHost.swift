@@ -272,6 +272,26 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     }
 
     private func finishLoading(_ id: UUID, from url: URL) async {
+        var url = url
+        // Installed as a ZIP archive before the compatibility layer: unpacked
+        // once now and kept as a folder, so it gets the layer too.
+        if let item = store.item(id), !item.isFolder, let staging = try? Self.newStagingFolder() {
+            let copy = staging.appendingPathComponent("package.zip")
+            let archive = url
+            let folder = await Task.detached(priority: .userInitiated) { () -> URL? in
+                do {
+                    try FileManager.default.copyItem(at: archive, to: copy)
+                    return try Self.unpack(copy, isFolder: false)
+                } catch {
+                    return nil
+                }
+            }.value
+            if let folder, (try? store.adoptFolder(folder, for: id)) != nil,
+               let item = store.item(id), item.isFolder, let moved = store.packageURL(of: item) {
+                url = moved
+            }
+            Self.discard(copy)
+        }
         // Installed before this version of the compatibility layer: it's
         // added or brought up to date now. A
         // package kept as a ZIP file gets it when it's installed again.

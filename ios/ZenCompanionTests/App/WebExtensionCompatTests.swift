@@ -330,9 +330,29 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertTrue(context.evaluateScript("answered && console.printed").toBool())
         XCTAssertEqual(
             context.evaluateScript("kept[0]").toString(),
-            "runtime.sendMessage: Could not establish connection. Receiving end does not exist."
+            "runtime.sendMessage (get): Could not establish connection. Receiving end does not exist."
         )
         XCTAssertEqual(context.evaluateScript("kept[1]").toString(), "[console.error] Worker failed again")
+    }
+
+    func testAnswersThatAreErrorsAreKept() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          sendMessage: function (message, callback) {
+            callback({ type: "error", error: "Context#worker has not been initialized" });
+          }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("chrome.runtime.sendMessage({ type: \"CLIENT_INIT\" }, function () {});")
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(
+            context.evaluateScript("__zbrowserLastError").toString(),
+            "runtime.sendMessage (CLIENT_INIT) was answered with an error: Context#worker has not been initialized"
+        )
     }
 
     func testCommentsAreTakenOutsideStringsOnly() {

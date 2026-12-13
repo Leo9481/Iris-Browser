@@ -122,6 +122,24 @@ final class WebExtensionStore {
         changed()
     }
 
+    /// Keeps [folder] as the package of an extension installed as a ZIP
+    /// archive, in place of the archive: the compatibility layer needs a
+    /// folder. Same id, so its storage and grants stay as they were.
+    func adoptFolder(_ folder: URL, for id: UUID) throws {
+        guard directory != nil, let index = extensions.firstIndex(where: { $0.id == id }),
+              !extensions[index].isFolder
+        else { return }
+        var item = extensions[index]
+        let archive = packageURL(of: item)
+        item.packageName = id.uuidString
+        guard let target = packageURL(of: item) else { return }
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: folder, to: target)
+        if let archive { try? FileManager.default.removeItem(at: archive) }
+        extensions[index] = item
+        changed()
+    }
+
     func remove(_ id: UUID) {
         guard let item = item(id) else { return }
         if let url = packageURL(of: item) { try? FileManager.default.removeItem(at: url) }

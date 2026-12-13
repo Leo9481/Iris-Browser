@@ -370,6 +370,50 @@ enum ExtensionCompatLayer {
         });
       }
 
+      // The message's own type, when it has one, to tell messages apart.
+      function messageKind(args) {
+        for (var i = 0; i < args.length; i++) {
+          var a = args[i];
+          if (a && typeof a === "object") {
+            return typeof a.type === "string" ? " (" + a.type.slice(0, 60) + ")" : "";
+          }
+        }
+        return "";
+      }
+      // What an answer shaped like an error says: { type: "error", error }
+      // or { error }, as many extensions reply.
+      function errorReply(reply) {
+        try {
+          if (!reply || typeof reply !== "object") return null;
+          var error = reply.error;
+          if (reply.type === "error" || (error && (typeof error === "string" || typeof error === "object"))) {
+            var text = typeof error === "string" ? error : (error ? formatValue(error) : (reply.message || "error"));
+            return String(text).slice(0, 500);
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      // Warnings that say something failed are kept too.
+      try {
+        if (g.console && typeof g.console.warn === "function" && !g.console.warn.__zbrowser) {
+          var origConsoleWarn = g.console.warn;
+          var wrappedConsoleWarn = function () {
+            try {
+              var parts = [];
+              for (var i = 0; i < arguments.length; i++) parts.push(formatValue(arguments[i]));
+              var line = parts.join(" ");
+              if (/fail|error|unauthori|denied|cannot|can't|unable|not initiali/i.test(line)) {
+                report("[console.warn] " + line);
+              }
+            } catch (e) {}
+            return origConsoleWarn.apply(this, arguments);
+          };
+          wrappedConsoleWarn.__zbrowser = true;
+          g.console.warn = wrappedConsoleWarn;
+        }
+      } catch (e) {}
+
       // Tee console.error so caught extension failures still reach Settings > Errors.
       try {
         if (g.console && typeof g.console.error === "function" && !g.console.error.__zbrowser) {
@@ -560,12 +604,26 @@ enum ExtensionCompatLayer {
             var lastIdx = args.length - 1;
             var hasCallback = lastIdx >= 0 && typeof args[lastIdx] === "function";
             var selfRuntime = this;
+            var label = "runtime.sendMessage" + messageKind(args);
+            // An answer that is itself an error, or none at all, is often
+            // why a popup gives up: the extension rarely says so itself.
+            var settled = false;
+            var timer = typeof setTimeout === "function" ? setTimeout(function () {
+              if (!settled) report(label + ": no answer after 10 seconds");
+            }, 10000) : null;
+            var answered = function (reply) {
+              settled = true;
+              if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
+              var problem = errorReply(reply);
+              if (problem) report(label + " was answered with an error: " + problem);
+            };
             if (hasCallback) {
               var cb = args[lastIdx];
-              args[lastIdx] = function () {
+              args[lastIdx] = function (reply) {
                 try {
+                  answered(reply);
                   var err = selfRuntime && selfRuntime.lastError;
-                  if (err && err.message) report("runtime.sendMessage: " + err.message);
+                  if (err && err.message) report(label + ": " + err.message);
                 } catch (e) {}
                 return cb.apply(this, arguments);
               };
@@ -574,13 +632,18 @@ enum ExtensionCompatLayer {
             try {
               result = orig.apply(this, args);
             } catch (e) {
-              report("runtime.sendMessage threw: " + formatValue(e));
+              settled = true;
+              report(label + " threw: " + formatValue(e));
               throw e;
             }
             if (!hasCallback && result && typeof result.then === "function") {
-              result.then(undefined, function (err) {
-                report("runtime.sendMessage rejected: " + formatValue(err));
+              result.then(answered, function (err) {
+                settled = true;
+                if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
+                report(label + " rejected: " + formatValue(err));
               });
+            } else if (!hasCallback) {
+              settled = true;
             }
             return result;
           };

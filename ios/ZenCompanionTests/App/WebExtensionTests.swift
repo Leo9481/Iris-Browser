@@ -239,6 +239,39 @@ final class WebExtensionTests: XCTestCase {
     }
 
     @MainActor
+    func testAnArchiveInstallBecomesAFolderWithTheSameID() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ext-adopt-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WebExtensionStore(directory: folder.appendingPathComponent("store"))
+        let package = folder.appendingPathComponent("package.zip")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try zip.write(to: package)
+        let id = UUID()
+        let stamp = Date(timeIntervalSince1970: 1_000)
+        let item = InstalledWebExtension(
+            id: id, name: "Sample", version: "1.0", enabled: true, runsInPrivateTabs: false,
+            installedAt: stamp, updatedAt: stamp, sourceURL: nil, sourceName: "sample.zip",
+            packageName: "\(id.uuidString).zip", identity: "name:Sample",
+            grantedPermissions: ["storage"], grantedMatchPatterns: []
+        )
+        try store.add(item, package: package)
+        let archive = try XCTUnwrap(store.packageURL(of: item))
+
+        let unpacked = folder.appendingPathComponent("unpacked", isDirectory: true)
+        try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: unpacked.appendingPathComponent("manifest.json"))
+        try store.adoptFolder(unpacked, for: id)
+
+        let after = try XCTUnwrap(store.item(id))
+        XCTAssertTrue(after.isFolder)
+        XCTAssertEqual(after.updatedAt, stamp)
+        XCTAssertEqual(after.grantedPermissions, ["storage"])
+        let moved = try XCTUnwrap(store.packageURL(of: after))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.appendingPathComponent("manifest.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
+    }
+
+    @MainActor
     func testFolderFilesStayInsideTheFolder() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ext-files-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent().appendingPathComponent("escaped.txt")) }
