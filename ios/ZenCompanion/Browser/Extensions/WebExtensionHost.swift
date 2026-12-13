@@ -553,7 +553,12 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         }
         let rows = value as? [[Any]] ?? []
         let logged = rows.enumerated().compactMap { index, row -> ExtensionErrorEntry? in
-            guard row.count == 3, let message = row[2] as? String else { return nil }
+            guard row.count == 3, var message = row[2] as? String else { return nil }
+            if message == "__seen__" {
+                message = String(localized: "Compatibility layer ran here")
+            } else if message == "__seen_unwatched__" {
+                message = String(localized: "Compatibility layer ran here, but couldn\u{2019}t watch its messages")
+            }
             let time = (row[0] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
             return ExtensionErrorEntry(id: index, time: time, place: row[1] as? String ?? "", message: message)
         }

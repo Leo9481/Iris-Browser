@@ -13432,6 +13432,98 @@
         }
       }
     },
+    "Compatibility layer ran here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kompatibilitätsschicht lief hier"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La capa de compatibilidad se ejecutó aquí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La couche de compatibilité s’est exécutée ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il livello di compatibilità è stato eseguito qui"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A camada de compatibilidade foi executada aqui"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слой совместимости запускался здесь"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兼容层已在此运行"
+          }
+        }
+      }
+    },
+    "Compatibility layer ran here, but couldn’t watch its messages": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kompatibilitätsschicht lief hier, konnte aber ihre Nachrichten nicht beobachten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La capa de compatibilidad se ejecutó aquí, pero no pudo vigilar sus mensajes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La couche de compatibilité s’est exécutée ici, mais n’a pas pu suivre ses messages"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il livello di compatibilità è stato eseguito qui, ma non ha potuto seguirne i messaggi"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A camada de compatibilidade foi executada aqui, mas não conseguiu acompanhar as mensagens"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слой совместимости запускался здесь, но не смог отслеживать его сообщения"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兼容层已在此运行，但无法监视其消息"
+          }
+        }
+      }
+    },
     "Compatibility layer: added": {
       "localizations": {
         "de": {

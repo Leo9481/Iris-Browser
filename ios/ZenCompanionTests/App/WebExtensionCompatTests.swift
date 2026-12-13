@@ -370,7 +370,7 @@ final class WebExtensionCompatTests: XCTestCase {
         )
     }
 
-    func testSilentAnswersAndFailingListenersAreKept() throws {
+    func testMissingPromisesAndFailingListenersAreKept() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
         var kept = [];
@@ -383,15 +383,15 @@ final class WebExtensionCompatTests: XCTestCase {
             removeListener: function (f) { added.splice(added.indexOf(f), 1); },
             hasListener: function (f) { return added.indexOf(f) >= 0; }
           },
-          sendMessage: function (id, message, callback) { callback(undefined); }
+          sendMessage: function (id, message) { return undefined; }
         } };
         """)
         context.evaluateScript(ExtensionCompatLayer.script)
         context.evaluateScript("""
-        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" }, function () {});
+        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" });
         kept.push(__zbrowserLastError);
         __zbrowserLastError = "";
-        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" }, function () {});
+        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" });
         kept.push(__zbrowserLastError);
         function listener() { throw new Error("broken"); }
         chrome.runtime.onMessage.addListener(listener);
@@ -403,7 +403,7 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertNil(context.exception)
         XCTAssertEqual(
             context.evaluateScript("kept[0]").toString(),
-            "runtime.sendMessage (CLIENT_INIT): answered with nothing (no listener replied)"
+            "runtime.sendMessage (CLIENT_INIT) returned nothing instead of a promise"
         )
         XCTAssertEqual(context.evaluateScript("kept[1]").toString(), "", "said once per kind of message")
         XCTAssertTrue(context.evaluateScript("kept[2]").toString().hasPrefix("runtime.onMessage (PING) listener threw: "))

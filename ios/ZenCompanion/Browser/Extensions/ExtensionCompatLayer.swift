@@ -342,8 +342,18 @@ enum ExtensionCompatLayer {
       request.onerror = () => resolve([]);
       request.onsuccess = () => {
         const db = request.result;
+        const seen = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || !key.startsWith("zbrowser-seen:")) continue;
+            const value = JSON.parse(localStorage.getItem(key) || "{}");
+            seen.push([value.time, key.slice(14), value.watched ? "__seen__" : "__seen_unwatched__"]);
+          }
+        } catch (e) {}
+        seen.sort((a, b) => b[0] - a[0]);
         const all = db.transaction("log").objectStore("log").getAll();
-        all.onsuccess = () => { resolve(all.result.reverse().map((e) => [e.time, e.where, e.message])); db.close(); };
+        all.onsuccess = () => { resolve(seen.concat(all.result.reverse().map((e) => [e.time, e.where, e.message]))); db.close(); };
         all.onerror = () => { resolve([]); db.close(); };
       };
     });
@@ -357,6 +367,12 @@ enum ExtensionCompatLayer {
       request.onerror = () => resolve(false);
       request.onsuccess = () => {
         const db = request.result;
+        try {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith("zbrowser-seen:")) localStorage.removeItem(key);
+          }
+        } catch (e) {}
         const cleared = db.transaction("log", "readwrite").objectStore("log").clear();
         cleared.onsuccess = () => { resolve(true); db.close(); };
         cleared.onerror = () => { resolve(false); db.close(); };
@@ -660,13 +676,8 @@ enum ExtensionCompatLayer {
         } catch (e) {}
       }
 
-      // Labels already reported as answered with nothing, once each.
-      var silentlyAnswered = {};
-      var isBackground = where === "background"
-        || /(^|\/)_generated_background_page\.html$|(^|\/)zbrowser-background\.html$/.test(where)
-        || (manifest.background && manifest.background.page === where);
-      // Message kinds the background got and left without a reply, once each.
-      var unanswered = {};
+      // Labels already reported as returning no promise, once each.
+      var returnedNothing = {};
       // A listener that throws, or whose promise fails, is kept too:
       // the extension's own message code often swallows it.
       function wrapListenerEvent(owner, label) {
@@ -675,7 +686,6 @@ enum ExtensionCompatLayer {
           if (!evt || typeof evt.addListener !== "function" || evt.addListener.__zbrowser) return;
           var originals = typeof WeakMap === "function" ? new WeakMap() : null;
           if (!originals) return;
-          var replies = typeof setTimeout === "function" ? new WeakMap() : null;
           var add = evt.addListener, remove = evt.removeListener, has = evt.hasListener;
           var wrappedAdd = function (listener) {
             if (typeof listener !== "function") return add.apply(this, arguments);
@@ -684,34 +694,13 @@ enum ExtensionCompatLayer {
               wrapper = function (message) {
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? " (" + message.type.slice(0, 60) + ")" : "";
-                var args = Array.prototype.slice.call(arguments);
-                var track = isBackground && kind && replies;
-                var state = null;
-                if (track) {
-                  state = replies.get(message);
-                  if (!state) {
-                    state = { replied: false };
-                    replies.set(message, state);
-                    setTimeout(function () {
-                      if (!state.replied && !unanswered[kind]) {
-                        unanswered[kind] = true;
-                        report(label + kind + ": the background left it without a reply");
-                      }
-                    }, 0);
-                  }
-                  if (typeof args[2] === "function") {
-                    var respond = args[2];
-                    args[2] = function () { state.replied = true; return respond.apply(this, arguments); };
-                  }
-                }
                 var result;
                 try {
-                  result = listener.apply(this, args);
+                  result = listener.apply(this, arguments);
                 } catch (e) {
                   report(label + kind + " listener threw: " + formatValue(e));
                   throw e;
                 }
-                if (state && (result === true || (result && typeof result.then === "function"))) state.replied = true;
                 if (result && typeof result.then === "function") {
                   try {
                     result.then(null, function (err) {
@@ -778,10 +767,6 @@ enum ExtensionCompatLayer {
               if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
               var problem = errorReply(reply);
               if (problem) report(label + " was answered with an error: " + problem);
-              else if (reply === undefined && !lastError && !silentlyAnswered[label]) {
-                silentlyAnswered[label] = true;
-                report(label + ": answered with nothing (no listener replied)");
-              }
             };
             if (hasCallback) {
               var cb = args[lastIdx];
@@ -810,6 +795,13 @@ enum ExtensionCompatLayer {
               });
             } else if (!hasCallback) {
               settled = true;
+              if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
+              // WebKit gives a promise when there's no callback; without
+              // one, a caller that awaits it reads no answer at all.
+              if (!returnedNothing[label]) {
+                returnedNothing[label] = true;
+                report(label + " returned " + (result === undefined ? "nothing" : typeof result) + " instead of a promise");
+              }
             }
             return result;
           };
@@ -1026,6 +1018,18 @@ enum ExtensionCompatLayer {
 
       try { patch(g.chrome); } catch (e) {}
       try { if (g.browser !== g.chrome) patch(g.browser); } catch (e) {}
+
+      // Each page notes that the layer ran in it, and whether its messages
+      // are watched, for the extension's page in Settings.
+      try {
+        if (where !== "zbrowser-errors.html" && typeof localStorage !== "undefined") {
+          var api = g.browser || g.chrome;
+          var send = api && api.runtime && api.runtime.sendMessage;
+          localStorage.setItem("zbrowser-seen:" + where, JSON.stringify({
+            time: Date.now(), watched: !!(send && send.__zbrowser)
+          }));
+        }
+      } catch (e) {}
     })();
     """#
 }
