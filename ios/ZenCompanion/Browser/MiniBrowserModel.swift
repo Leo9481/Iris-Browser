@@ -850,6 +850,9 @@ final class MiniBrowserModel {
     /// Set while this page is a popup whose first page hasn't shown yet: the
     /// host of the page that opened it ("" when unknown). See `PopupBlocking`.
     @ObservationIgnored var popupOpenerHost: String?
+    /// A window another page opened (`window.open`): a sign-in or payment
+    /// window, which moves between sites on its own. See `PopupBlocking`.
+    @ObservationIgnored var isPageWindow = false
 
     /// The page's bookmark in Raindrop, if it is saved there.
     var raindropID: Int?
