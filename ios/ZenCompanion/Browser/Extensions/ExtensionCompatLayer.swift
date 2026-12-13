@@ -75,8 +75,11 @@ enum ExtensionCompatLayer {
                     // In the worker's folder, so relative addresses in its
                     // code lead where they did.
                     let page = directory.isEmpty ? backgroundPageName : directory + "/" + backgroundPageName
-                    try Data(backgroundPage(original: original, isModule: isModule).utf8)
-                        .write(to: folder.appendingPathComponent(page))
+                    let pageURL = folder.appendingPathComponent(page)
+                    try FileManager.default.createDirectory(
+                        at: pageURL.deletingLastPathComponent(), withIntermediateDirectories: true
+                    )
+                    try Data(backgroundPage(original: original, isModule: isModule).utf8).write(to: pageURL)
                     background["service_worker"] = nil
                     background["type"] = nil
                     background["scripts"] = nil
