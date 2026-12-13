@@ -113,9 +113,30 @@ final class WebExtensionCompatTests: XCTestCase {
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
         XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "background.js"])
         let popup = try String(contentsOf: folder.appendingPathComponent("popup.html"), encoding: .utf8)
-        XCTAssertEqual(popup, "<!DOCTYPE html><html><head>\(ExtensionCompatLayer.tag)<title>P</title></head><body></body></html>")
+        let head = ExtensionCompatLayer.tag + ExtensionCompatLayer.viewport
+        XCTAssertEqual(popup, "<!DOCTYPE html><html><head>\(head)<title>P</title></head><body></body></html>")
         XCTAssertEqual(ExtensionCompatLayer.withTag(popup), popup)
-        XCTAssertEqual(ExtensionCompatLayer.withTag("<div></div>"), ExtensionCompatLayer.tag + "<div></div>")
+        XCTAssertEqual(ExtensionCompatLayer.withTag("<div></div>"), head + "<div></div>")
+    }
+
+    /// The button's popup is fitted to the phone; a page with its own
+    /// viewport keeps it.
+    func testThePopupIsFittedToThePhone() throws {
+        let folder = try newFolder()
+        try Data(#"{"action":{"default_popup":"ui/popup.html"}}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("ui"), withIntermediateDirectories: true)
+        let own = #"<html><head><meta name="viewport" content="width=400"></head></html>"#
+        try Data(own.utf8).write(to: folder.appendingPathComponent("ui/popup.html"))
+        try Data(own.utf8).write(to: folder.appendingPathComponent("ui/other.html"))
+        try ExtensionCompatLayer.apply(to: folder)
+        let popup = try String(contentsOf: folder.appendingPathComponent("ui/popup.html"), encoding: .utf8)
+        XCTAssertTrue(popup.contains(ExtensionCompatLayer.popupStyleTag))
+        XCTAssertFalse(popup.contains(ExtensionCompatLayer.viewport))
+        let other = try String(contentsOf: folder.appendingPathComponent("ui/other.html"), encoding: .utf8)
+        XCTAssertFalse(other.contains(ExtensionCompatLayer.popupStyleTag))
+        XCTAssertTrue(ExtensionCompatLayer.isCurrent(in: folder))
+        XCTAssertEqual(ExtensionCompatLayer.popupPaths(in: ["browser_action": ["default_popup": "/p.html?x=1"]]), ["p.html"])
     }
 
     func testAManifestWithCommentsIsLeftAlone() throws {

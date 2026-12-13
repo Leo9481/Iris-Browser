@@ -247,10 +247,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     }
 
     private func finishLoading(_ id: UUID, from url: URL) async {
-        // Installed before the compatibility layer: it's added now. A
+        // Installed before this version of the compatibility layer: it's
+        // added or brought up to date now. A
         // package kept as a ZIP file gets it when it's installed again.
         if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
-           !FileManager.default.fileExists(atPath: url.appendingPathComponent(ExtensionCompatLayer.scriptName).path) {
+           !ExtensionCompatLayer.isCurrent(in: url) {
             _ = try? ExtensionCompatLayer.apply(to: url)
         }
         do {
@@ -764,8 +765,16 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         }
         popup.modalPresentationStyle = .pageSheet
         if let sheet = popup.sheetPresentationController {
+            // Full height first: popups are made for a fixed desktop size
+            // and a half sheet cuts off their lower part. It can still be
+            // pulled down to half.
             sheet.detents = [.medium(), .large()]
+            sheet.selectedDetentIdentifier = .large
             sheet.prefersGrabberVisible = true
+        }
+        if let webView = action.popupWebView {
+            webView.scrollView.isScrollEnabled = true
+            webView.scrollView.alwaysBounceVertical = true
         }
         top.present(popup, animated: true)
         completionHandler(nil)

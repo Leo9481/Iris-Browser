@@ -17,6 +17,23 @@ enum ExtensionCompatLayer {
     /// An empty page of the extension's own, to read its error log from.
     static let errorsPage = "zbrowser-errors.html"
     static let tag = "<script src=\"/\(scriptName)\"></script>"
+    /// Pages made for a desktop window lay out at the phone's width.
+    static let viewport = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    static let popupStyleName = "zbrowser-popup.css"
+    static let popupStyleTag = "<link rel=\"stylesheet\" href=\"/\(popupStyleName)\">"
+    /// A popup's fixed desktop width gives way to the phone's: it reflows
+    /// instead of running off the side. Its height scrolls in the sheet.
+    static let popupStyle = """
+    html, body { min-width: 0 !important; max-width: 100vw !important; }
+    body { overflow-x: hidden; }
+    """
+
+    /// The package already has this version of the layer.
+    static func isCurrent(in folder: URL) -> Bool {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(scriptName)) else { return false }
+        return data == Data(script.utf8)
+            && FileManager.default.fileExists(atPath: folder.appendingPathComponent(popupStyleName).path)
+    }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
     /// leaving the package as it was, when its manifest isn't plain JSON.
@@ -49,17 +66,36 @@ enum ExtensionCompatLayer {
             manifest["background"] = background
         }
         try Data(script.utf8).write(to: folder.appendingPathComponent(scriptName))
-        let page = "<!DOCTYPE html><html><head>\(tag)</head><body></body></html>\n"
+        try Data(popupStyle.utf8).write(to: folder.appendingPathComponent(popupStyleName))
+        let popups = popupPaths(in: manifest)
+        let page = "<!DOCTYPE html><html><head>\(tag)\(viewport)</head><body></body></html>\n"
         try Data(page.utf8).write(to: folder.appendingPathComponent(errorsPage))
         let output = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .withoutEscapingSlashes])
         try output.write(to: manifestURL)
-        try addTag(toPagesIn: folder)
+        try addTag(toPagesIn: folder, popups: popups)
         return true
+    }
+
+    /// The pages the extension opens as its button's popup.
+    static func popupPaths(in manifest: [String: Any]) -> Set<String> {
+        var paths = Set<String>()
+        for key in ["action", "browser_action", "page_action"] {
+            guard let action = manifest[key] as? [String: Any],
+                  let popup = action["default_popup"] as? String,
+                  let path = ExtensionArchive.safePath(popup.components(separatedBy: CharacterSet(charactersIn: "?#"))[0]),
+                  !path.isEmpty
+            else { continue }
+            paths.insert(path)
+        }
+        return paths
     }
 
     /// Puts the script first in every page of the extension: its popup,
     /// options, background page and the rest.
-    static func addTag(toPagesIn folder: URL) throws {
+    static func addTag(toPagesIn folder: URL, popups: Set<String> = []) throws {
+        // Resolved, as the walker's files are (/var is /private/var).
+        let base = folder.resolvingSymlinksInPath().path
+        let root = base.hasSuffix("/") ? base : base + "/"
         guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return }
         for case let file as URL in walker {
             let ext = file.pathExtension.lowercased()
@@ -67,20 +103,29 @@ enum ExtensionCompatLayer {
                   let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 4 * 1024 * 1024,
                   let text = try? String(contentsOf: file, encoding: .utf8)
             else { continue }
-            let tagged = withTag(text)
+            let filePath = file.resolvingSymlinksInPath().path
+            let relative = filePath.hasPrefix(root) ? String(filePath.dropFirst(root.count)) : file.lastPathComponent
+            let tagged = withTag(text, popup: popups.contains(relative))
             if tagged != text { try Data(tagged.utf8).write(to: file) }
         }
     }
 
-    /// [html] with the script added after `<head>` (or `<html>`, or at the top).
-    static func withTag(_ html: String) -> String {
-        guard !html.contains(tag) else { return html }
+    /// [html] with the script first in it, a viewport for the phone if it
+    /// has none, and for a popup the style that fits it to the screen.
+    static func withTag(_ html: String, popup: Bool = false) -> String {
+        var added = ""
+        if !html.contains(tag) { added += tag }
+        if html.range(of: "<meta[^>]+name\\s*=\\s*[\"']?viewport", options: [.regularExpression, .caseInsensitive]) == nil {
+            added += viewport
+        }
+        if popup, !html.contains(popupStyleTag) { added += popupStyleTag }
+        guard !added.isEmpty else { return html }
         for name in ["head", "html"] {
             if let open = html.range(of: "<\(name)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive]) {
-                return html.replacingCharacters(in: open.upperBound..<open.upperBound, with: tag)
+                return html.replacingCharacters(in: open.upperBound..<open.upperBound, with: added)
             }
         }
-        return tag + html
+        return added + html
     }
 
     /// A path that's safe inside a JavaScript string.
