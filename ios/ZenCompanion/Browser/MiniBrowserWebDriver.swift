@@ -266,21 +266,15 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
             return nil
         }
-        if tappedForApp, let url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            // A web address an app may claim (an ad by the lists is already
-            // refused above): the app if there is one, otherwise the page
-            // opens in a new tab. A blank window keeps the usual path, so
-            // its page can still be given an address afterwards.
-            UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] opened in
-                guard !opened else { return }
-                MainActor.assumeIsolated {
-                    guard let model = self?.model else { return }
-                    model.host?.openInNewPage(url, from: model)
-                }
-            }
-            return nil
-        }
-        if let url, MainActor.assumeIsolated({ model?.adBlockingApplies ?? true }), PopupBlocking.blocksPopup(
+        // A web address an app may claim, from the reader's tap with "Open
+        // links in apps" on: the page still gets its window (an ad by the
+        // lists is already refused above), and if an app takes the address
+        // the window closes again. Taking the window away instead left the
+        // page with nothing from `window.open` ("your browser blocked the
+        // sign-in window"), and a tab of its own couldn't hand a sign-in
+        // back or close itself.
+        let forApp = tappedForApp && ["http", "https"].contains(url?.scheme?.lowercased() ?? "")
+        if !forApp, let url, MainActor.assumeIsolated({ model?.adBlockingApplies ?? true }), PopupBlocking.blocksPopup(
             linkTapped: navigationAction.navigationType == .linkActivated,
             from: webView.url,
             to: url,
@@ -293,7 +287,17 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             if let model, let host = model.host {
                 // A real window: the page keeps its `window.opener`, and a
                 // blank popup can still be given its address afterwards.
-                return host.openPopup(from: model, url: url, configuration: configuration)
+                let popup = host.openPopup(from: model, url: url, configuration: configuration)
+                if forApp, let url, let popup {
+                    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak popup] opened in
+                        guard opened else { return }
+                        MainActor.assumeIsolated {
+                            guard let popupModel = (popup?.uiDelegate as? MiniBrowserWebDriver)?.model else { return }
+                            popupModel.host?.pageRequestedClose(popupModel)
+                        }
+                    }
+                }
+                return popup
             }
             if let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
                 webView.load(URLRequest(url: sameTab))
@@ -568,6 +572,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
            PopupBlocking.blocksRedirect(
                from: webView.url,
                to: url,
+               returning: webView.backForwardList.backList.contains {
+                   $0.url.host.map { BlockList.isSameSite($0, url.host ?? "") } ?? false
+               },
+               inWindow: MainActor.assumeIsolated { model?.isPageWindow ?? false },
                navigationInFlight: navigationInFlight,
                pageFinishedAt: pageFinishedAt,
                lastTouchAt: (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0,

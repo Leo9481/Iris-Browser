@@ -676,6 +676,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         // Watched until its first page shows: a popup opened blank and sent
         // to an ad afterwards is still caught.
         popup.popupOpenerHost = model.webView?.url?.host ?? model.pageURL?.host ?? ""
+        popup.isPageWindow = true
         let page = OpenPage(model: popup, openerID: opener?.id, lastUsedAt: now())
         _ = insert(page, after: opener)
         return webView
