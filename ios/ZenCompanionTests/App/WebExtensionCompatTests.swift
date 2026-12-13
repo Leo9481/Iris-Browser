@@ -394,8 +394,9 @@ final class WebExtensionCompatTests: XCTestCase {
         chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" });
         kept.push(__zbrowserLastError);
         function listener() { throw new Error("broken"); }
+        var before = added.length;
         chrome.runtime.onMessage.addListener(listener);
-        try { added[0]({ type: "PING" }); } catch (e) {}
+        try { added[before]({ type: "PING" }); } catch (e) {}
         kept.push(__zbrowserLastError);
         var has = chrome.runtime.onMessage.hasListener(listener);
         chrome.runtime.onMessage.removeListener(listener);
@@ -407,7 +408,7 @@ final class WebExtensionCompatTests: XCTestCase {
         )
         XCTAssertEqual(context.evaluateScript("kept[1]").toString(), "", "said once per kind of message")
         XCTAssertTrue(context.evaluateScript("kept[2]").toString().hasPrefix("runtime.onMessage (PING) listener threw: "))
-        XCTAssertTrue(context.evaluateScript("has && added.length === 0").toBool())
+        XCTAssertTrue(context.evaluateScript("has && added.length === before").toBool())
     }
 
     func testExtensionPagesWaitForTheBackground() throws {
