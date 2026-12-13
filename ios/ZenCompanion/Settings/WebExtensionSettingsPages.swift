@@ -291,6 +291,10 @@ private struct WebExtensionDetailPage: View {
                 )
             }
 
+            if host.state.loaded.contains(id) {
+                WebExtensionErrorsSection(id: id, scheme: scheme, host: host)
+            }
+
             VStack(spacing: 0) {
                 if host.state.loaded.contains(id), host.hasOptionsPage(id) {
                     NavigationLink {
@@ -373,6 +377,55 @@ private struct WebExtensionLines: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .liftCard(scheme)
+    }
+}
+
+/// What went wrong in an extension, newest first, to read or copy.
+@available(iOS 18.4, *)
+private struct WebExtensionErrorsSection: View {
+    let id: UUID
+    let scheme: ColorScheme
+    let host: WebExtensionHost
+
+    @State private var entries: [ExtensionErrorEntry]?
+    @State private var read = false
+
+    var body: some View {
+        SettingsSection(title: "Errors", scheme: scheme) {
+            if read, entries == nil {
+                WebExtensionLines(
+                    lines: [],
+                    empty: String(localized: "Install this extension again to record its errors here."),
+                    scheme: scheme
+                )
+            } else {
+                WebExtensionLines(lines: lines, empty: String(localized: "No errors so far."), scheme: scheme)
+            }
+            if let entries, !entries.isEmpty {
+                Button {
+                    Task {
+                        await host.clearErrorLog(for: id)
+                        self.entries = await host.errorLog(for: id)
+                    }
+                } label: {
+                    Text("Clear errors")
+                        .zenFont(14, weight: .medium, design: .rounded)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+            }
+        }
+        .task(id: id) {
+            entries = await host.errorLog(for: id)
+            read = true
+        }
+    }
+
+    private var lines: [String] {
+        (entries ?? []).map { entry in
+            let time = entry.time?.formatted(date: .omitted, time: .standard)
+            return ([time, entry.place].compactMap { $0 }.filter { !$0.isEmpty } + [entry.message]).joined(separator: " · ")
+        }
     }
 }
 
