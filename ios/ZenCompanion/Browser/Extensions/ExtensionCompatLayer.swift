@@ -17,7 +17,7 @@ enum ExtensionCompatLayer {
     static let workerName = "zbrowser-compat-worker.js"
     /// Stand-ins for a service worker's own features, for one run as a page.
     static let workerEnvironmentName = "zbrowser-worker-env.js"
-    /// The background page a module service worker runs in.
+    /// The background page a service worker runs in.
     static let backgroundPageName = "zbrowser-background.html"
     /// An empty page of the extension's own, to read its error log from.
     static let errorsPage = "zbrowser-errors.html"
@@ -72,16 +72,15 @@ enum ExtensionCompatLayer {
                     let directory = (original as NSString).deletingLastPathComponent
                     try Data(workerEnvironment(base: directory).utf8)
                         .write(to: folder.appendingPathComponent(workerEnvironmentName))
+                    // In the worker's folder, so relative addresses in its
+                    // code lead where they did.
+                    let page = directory.isEmpty ? backgroundPageName : directory + "/" + backgroundPageName
+                    try Data(backgroundPage(original: original, isModule: isModule).utf8)
+                        .write(to: folder.appendingPathComponent(page))
                     background["service_worker"] = nil
                     background["type"] = nil
-                    if isModule {
-                        try Data(moduleBackgroundPage(original: original).utf8)
-                            .write(to: folder.appendingPathComponent(backgroundPageName))
-                        background["page"] = backgroundPageName
-                        background["scripts"] = nil
-                    } else {
-                        background["scripts"] = [scriptName, workerEnvironmentName, original]
-                    }
+                    background["scripts"] = nil
+                    background["page"] = page
                 }
             } else if background["page"] != nil || background["scripts"] != nil,
                       (manifest["manifest_version"] as? Int ?? 2) < 3 {
@@ -104,10 +103,11 @@ enum ExtensionCompatLayer {
         return true
     }
 
-    /// A page that runs a module service worker after the layer.
-    static func moduleBackgroundPage(original: String) -> String {
-        "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>"
-            + "<script type=\"module\" src=\"/\(original)\"></script></head><body></body></html>\n"
+    /// A page that runs a service worker's script after the layer.
+    static func backgroundPage(original: String, isModule: Bool) -> String {
+        let type = isModule ? " type=\"module\"" : ""
+        return "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>"
+            + "<script\(type) src=\"/\(original)\"></script></head><body></body></html>\n"
     }
 
     /// What a service worker has that a page doesn't: `importScripts`

@@ -87,13 +87,17 @@ final class WebExtensionCompatTests: XCTestCase {
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
         XCTAssertNil(background["service_worker"])
         XCTAssertNil(background["persistent"])
-        XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "js/bg.js"])
+        XCTAssertNil(background["scripts"])
+        XCTAssertEqual(background["page"] as? String, "js/zbrowser-background.html")
+        let page = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-background.html"), encoding: .utf8)
+        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><script src="/zbrowser-worker-env.js"></script><script src="/js/bg.js"></script>"#))
         let environment = try String(contentsOf: folder.appendingPathComponent("zbrowser-worker-env.js"), encoding: .utf8)
         XCTAssertTrue(environment.contains(#"["/js/"][0]"#))
         // Again changes nothing.
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let again = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
-        XCTAssertEqual(again["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "js/bg.js"])
+        XCTAssertEqual(again["page"] as? String, "js/zbrowser-background.html")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("js/zbrowser-background.html"), encoding: .utf8), page)
     }
 
     func testAnEarlierWorkerWrapperBecomesABackgroundPage() throws {
@@ -104,8 +108,10 @@ final class WebExtensionCompatTests: XCTestCase {
             .write(to: folder.appendingPathComponent("zbrowser-compat-worker.js"))
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
-        XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "zbrowser-worker-env.js", "background.js"])
+        XCTAssertEqual(background["page"] as? String, "zbrowser-background.html")
         XCTAssertNil(background["service_worker"])
+        let page = try String(contentsOf: folder.appendingPathComponent("zbrowser-background.html"), encoding: .utf8)
+        XCTAssertTrue(page.contains(#"<script src="/background.js"></script>"#))
     }
 
     func testAModuleWorkerRunsInAPageAfterTheLayer() throws {
