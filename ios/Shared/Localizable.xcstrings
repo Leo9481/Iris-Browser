@@ -2172,6 +2172,52 @@
         }
       }
     },
+    "A side panel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Seitenleiste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un panel lateral"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un panneau latéral"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un pannello laterale"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um painel lateral"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Боковая панель"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "侧边栏"
+          }
+        }
+      }
+    },
     "A userscript can read and change everything on the sites it runs on. Only install scripts you trust.": {
       "localizations": {
         "de": {
@@ -4280,6 +4326,52 @@
         }
       }
     },
+    "and %lld more": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "und %lld weitere"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "y %lld más"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "et %lld de plus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e altri %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e mais %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "и ещё %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %lld 项"
+          }
+        }
+      }
+    },
     "Any public website": {
       "localizations": {
         "de": {
@@ -5432,6 +5524,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "阻止 WebRTC"
+          }
+        }
+      }
+    },
+    "Blocking or changing requests as they’re made": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfragen beim Senden blockieren oder ändern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear o cambiar solicitudes mientras se hacen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer ou modifier les requêtes au moment où elles partent"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloccare o modificare le richieste mentre vengono fatte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear ou alterar solicitações enquanto são feitas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Блокировать или изменять запросы на лету"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在请求发出时拦截或修改"
           }
         }
       }
@@ -12067,6 +12205,52 @@
         }
       }
     },
+    "Changing how the browser connects (proxy)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändern, wie sich der Browser verbindet (Proxy)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar cómo se conecta el navegador (proxy)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier la façon dont le navigateur se connecte (proxy)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare come si connette il browser (proxy)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterar como o navegador se conecta (proxy)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Менять способ подключения браузера (прокси)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改浏览器的连接方式（代理）"
+          }
+        }
+      }
+    },
     "Check for update": {
       "localizations": {
         "de": {
@@ -15516,6 +15700,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "App 图标"
+          }
+        }
+      }
+    },
+    "Developer tools": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwicklerwerkzeuge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramientas para desarrolladores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils de développement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strumenti per sviluppatori"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferramentas de desenvolvedor"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Инструменты разработчика"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者工具"
           }
         }
       }
@@ -24228,6 +24458,52 @@
         }
       }
     },
+    "Managing downloads": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads verwalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestionar descargas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérer les téléchargements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestire i download"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar downloads"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление загрузками"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理下载"
+          }
+        }
+      }
+    },
     "May ask later for": {
       "localizations": {
         "de": {
@@ -24270,6 +24546,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "之后可能请求"
+          }
+        }
+      }
+    },
+    "May not work here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktioniert hier evtl. nicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que no funcione aquí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peut ne pas fonctionner ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebbe non funzionare qui"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pode não funcionar aqui"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Может здесь не работать"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里可能无法使用"
           }
         }
       }
@@ -48411,6 +48733,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "排队等待中…"
+          }
+        }
+      }
+    },
+    "WebKit, the engine Z-Browser uses, doesn’t support these, so the parts of the extension that need them won’t work. You can still install it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebKit, die Engine von Z-Browser, unterstützt diese nicht. Die Teile der Erweiterung, die sie brauchen, funktionieren daher nicht. Du kannst sie trotzdem installieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebKit, el motor que usa Z-Browser, no los admite, así que las partes de la extensión que los necesitan no funcionarán. Puedes instalarla de todos modos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebKit, le moteur qu’utilise Z-Browser, ne les prend pas en charge : les parties de l’extension qui en ont besoin ne fonctionneront pas. Vous pouvez quand même l’installer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebKit, il motore usato da Z-Browser, non li supporta, quindi le parti dell’estensione che ne hanno bisogno non funzioneranno. Puoi installarla comunque."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O WebKit, o motor que o Z-Browser usa, não oferece suporte a eles, então as partes da extensão que precisam deles não vão funcionar. Você ainda pode instalá-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebKit, движок Z-Browser, их не поддерживает, поэтому части расширения, которым они нужны, не будут работать. Установить его всё равно можно."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Z-Browser 使用的 WebKit 引擎不支持这些功能，因此扩展中需要它们的部分将无法使用。你仍然可以安装它。"
           }
         }
       }

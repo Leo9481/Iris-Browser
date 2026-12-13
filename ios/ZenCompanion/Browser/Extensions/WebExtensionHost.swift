@@ -75,6 +75,8 @@ struct WebExtensionDraft: Identifiable {
     let identity: String
     /// What WebKit noted while reading it (keys it doesn't support).
     let notes: [String]
+    /// The parts it asks for that WebKit can't run.
+    let compatibility: ExtensionCompatibility
 }
 
 enum WebExtensionInstallError: LocalizedError {
@@ -422,7 +424,14 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             sourceURL: sourceURL,
             sourceName: sourceName,
             identity: WebExtensionIdentity.of(webExtension.manifest, storeID: storeID, name: name),
-            notes: webExtension.errors.map(\.localizedDescription)
+            notes: webExtension.errors.map(\.localizedDescription),
+            compatibility: ExtensionCompatibility(
+                manifest: webExtension.manifest,
+                supported: Set(
+                    webExtension.requestedPermissions.map(\.rawValue)
+                        + webExtension.optionalPermissions.map(\.rawValue)
+                )
+            )
         )
     }
 

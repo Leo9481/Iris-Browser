@@ -430,6 +430,17 @@ struct WebExtensionReviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                if !draft.compatibility.isEmpty {
+                    SettingsSection(title: "May not work here", scheme: scheme) {
+                        WebExtensionLines(lines: draft.compatibility.shown(), empty: "", scheme: scheme)
+                        Text("WebKit, the engine Z-Browser uses, doesn\u{2019}t support these, so the parts of the extension that need them won\u{2019}t work. You can still install it.")
+                            .zenFont(13, design: .rounded)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                    }
+                }
+
                 SettingsSection(title: "From", scheme: scheme) {
                     WebExtensionLines(
                         lines: [draft.sourceName, draft.sourceURL?.absoluteString].compactMap { $0 },

@@ -2,6 +2,55 @@ import XCTest
 @testable import ZenCompanion
 
 final class WebExtensionTests: XCTestCase {
+    /// Full uBlock Origin (Manifest V2): it holds requests to block them,
+    /// which WebKit can't do.
+    func testABlockingRequestExtensionIsWarnedAbout() {
+        let manifest: [String: Any] = [
+            "manifest_version": 2,
+            "permissions": ["webRequest", "webRequestBlocking", "storage", "<all_urls>", "http://*/*"],
+        ]
+        let compatibility = ExtensionCompatibility(manifest: manifest, supported: ["webRequest", "storage"])
+        XCTAssertEqual(compatibility.lines, [ExtensionCompatibility.title(for: "webRequestBlocking")])
+    }
+
+    /// Dark Reader: everything it asks for runs, so there's no warning.
+    func testAnExtensionWebKitRunsIsNotWarnedAbout() {
+        let manifest: [String: Any] = [
+            "manifest_version": 3,
+            "permissions": ["alarms", "contextMenus", "storage", "scripting"],
+            "optional_permissions": ["tabs"],
+            "host_permissions": ["*://*/*"],
+        ]
+        let compatibility = ExtensionCompatibility(
+            manifest: manifest, supported: ["alarms", "contextMenus", "storage", "scripting", "tabs"]
+        )
+        XCTAssertTrue(compatibility.isEmpty)
+    }
+
+    /// What WebKit dropped, and browser parts it doesn't have, are named.
+    func testDroppedPermissionsAndMissingPartsAreNamed() {
+        let manifest: [String: Any] = [
+            "permissions": ["storage", "sidePanel", "tabGroups"],
+            "optional_permissions": ["downloads"],
+            "side_panel": ["default_path": "panel.html"],
+        ]
+        let compatibility = ExtensionCompatibility(manifest: manifest, supported: ["storage"])
+        XCTAssertEqual(compatibility.lines, [
+            ExtensionCompatibility.title(for: "sidePanel"),
+            "tabGroups",
+            ExtensionCompatibility.title(for: "downloads"),
+        ])
+    }
+
+    func testALongListIsShortened() {
+        let names = (1...9).map { "api\($0)" }
+        let compatibility = ExtensionCompatibility(manifest: ["permissions": names], supported: [])
+        XCTAssertEqual(compatibility.shown(limit: 5).count, 6)
+        XCTAssertEqual(compatibility.shown(limit: 5).prefix(5), names.prefix(5))
+        let six = ExtensionCompatibility(manifest: ["permissions": Array(names.prefix(6))], supported: [])
+        XCTAssertEqual(six.shown(limit: 5), Array(names.prefix(6)))
+    }
+
     /// A tiny ZIP archive: an end record with nothing in it is enough for
     /// the header checks.
     private let zip = Data([0x50, 0x4B, 0x05, 0x06] + Array(repeating: 0, count: 18))
