@@ -86,13 +86,31 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
         XCTAssertEqual(background["service_worker"] as? String, "js/zbrowser-compat-worker.js")
+        XCTAssertNil(background["persistent"])
         let wrapper = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertEqual(wrapper, "importScripts(\"/zbrowser-compat.js\", \"/js/bg.js\");\n")
+        XCTAssertTrue(wrapper.contains("importScripts(\"/zbrowser-compat.js\")"))
+        XCTAssertTrue(wrapper.contains("importScripts(\"/js/bg.js\")"))
+        XCTAssertTrue(wrapper.contains("catch (e)"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("zbrowser-compat.js").path))
-        // Again changes nothing more.
+        // Again keeps the same service worker and original target.
         XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
         let again = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
         XCTAssertEqual(again["service_worker"] as? String, "js/zbrowser-compat-worker.js")
+        let upgraded = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-compat-worker.js"), encoding: .utf8)
+        XCTAssertEqual(upgraded, wrapper)
+    }
+
+    func testLegacyServiceWorkerWrapperUpgradesCleanly() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"background":{"service_worker":"zbrowser-compat-worker.js"}}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        try Data("importScripts(\"/zbrowser-compat.js\", \"/background.js\");\n".utf8)
+            .write(to: folder.appendingPathComponent("zbrowser-compat-worker.js"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        let upgraded = try String(contentsOf: folder.appendingPathComponent("zbrowser-compat-worker.js"), encoding: .utf8)
+        XCTAssertTrue(upgraded.contains("// zbrowser-original: background.js"))
+        XCTAssertTrue(upgraded.contains("importScripts(\"/background.js\")"))
+        XCTAssertTrue(upgraded.contains("catch (e)"))
     }
 
     func testAModuleWorkerImportsTheLayerFirst() throws {
@@ -101,23 +119,32 @@ final class WebExtensionCompatTests: XCTestCase {
             .write(to: folder.appendingPathComponent("manifest.json"))
         try ExtensionCompatLayer.apply(to: folder)
         let wrapper = try String(contentsOf: folder.appendingPathComponent("zbrowser-compat-worker.js"), encoding: .utf8)
-        XCTAssertEqual(wrapper, "import \"/zbrowser-compat.js\";\nimport \"/bg.js\";\n")
+        XCTAssertEqual(wrapper, "// zbrowser-original: bg.js\nimport \"/zbrowser-compat.js\";\nimport \"/bg.js\";\n")
     }
 
-    func testBackgroundScriptsAndPagesGetTheLayer() throws {
+    func testBackgroundScriptsAndPagesGetTheLayerAndBecomeNonPersistent() throws {
         let folder = try newFolder()
-        try Data(#"{"background":{"scripts":["background.js"]}}"#.utf8)
+        try Data(#"{"manifest_version":2,"background":{"scripts":["background.js"]}}"#.utf8)
             .write(to: folder.appendingPathComponent("manifest.json"))
         try Data("<!DOCTYPE html><html><head><title>P</title></head><body></body></html>".utf8)
             .write(to: folder.appendingPathComponent("popup.html"))
         try ExtensionCompatLayer.apply(to: folder)
         let background = try XCTUnwrap(try manifest(in: folder)["background"] as? [String: Any])
         XCTAssertEqual(background["scripts"] as? [String], ["zbrowser-compat.js", "background.js"])
+        XCTAssertEqual(background["persistent"] as? Bool, false)
         let popup = try String(contentsOf: folder.appendingPathComponent("popup.html"), encoding: .utf8)
         let head = ExtensionCompatLayer.tag + ExtensionCompatLayer.viewport
         XCTAssertEqual(popup, "<!DOCTYPE html><html><head>\(head)<title>P</title></head><body></body></html>")
         XCTAssertEqual(ExtensionCompatLayer.withTag(popup), popup)
         XCTAssertEqual(ExtensionCompatLayer.withTag("<div></div>"), head + "<div></div>")
+
+        // MV2 background.page with explicit persistent: true also becomes false on iOS.
+        let pageFolder = try newFolder()
+        try Data(#"{"manifest_version":2,"background":{"page":"background/index.html","persistent":true}}"#.utf8)
+            .write(to: pageFolder.appendingPathComponent("manifest.json"))
+        try ExtensionCompatLayer.apply(to: pageFolder)
+        let pageBackground = try XCTUnwrap(try manifest(in: pageFolder)["background"] as? [String: Any])
+        XCTAssertEqual(pageBackground["persistent"] as? Bool, false)
     }
 
     /// The button's popup is fitted to the phone; a page with its own
@@ -173,7 +200,11 @@ final class WebExtensionCompatTests: XCTestCase {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
         var chrome = {
-          runtime: { id: "x", getManifest: function () { return { permissions: ["offscreen", "sidePanel"] }; } },
+          runtime: { id: "x", getManifest: function () { return { permissions: ["offscreen", "sidePanel", "privacy", "notifications"] }; } },
+          extension: {},
+          scripting: {},
+          storage: { local: {} },
+          webNavigation: {},
           webRequest: {
             onBeforeSendHeaders: {
               addListener: function (callback, filter, spec) {
@@ -190,11 +221,73 @@ final class WebExtensionCompatTests: XCTestCase {
         chrome.runtime.onUpdateAvailable.addListener(function () {});
         chrome.webRequest.onBeforeSendHeaders.addListener(function () {}, { urls: ["<all_urls>"] }, ["blocking", "requestHeaders"]);
         chrome.webRequest.onAuthRequired.addListener(function () {}, { urls: ["<all_urls>"] }, ["blocking"]);
+        chrome.webNavigation.onHistoryStateUpdated.addListener(function () {});
+        chrome.notifications.onClicked.addListener(function () {});
         """)
         XCTAssertNil(context.exception)
         XCTAssertEqual(context.evaluateScript("chrome.webRequest.onBeforeSendHeaders.spec.join()").toString(), "requestHeaders")
         XCTAssertEqual(context.evaluateScript("typeof chrome.offscreen.createDocument").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("chrome.offscreen.Reason.CLIPBOARD").toString(), "CLIPBOARD")
         XCTAssertEqual(context.evaluateScript("typeof chrome.sidePanel.setOptions").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.runtime.setUninstallURL").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.runtime.getContexts").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("chrome.runtime.ContextType.OFFSCREEN_DOCUMENT").toString(), "OFFSCREEN_DOCUMENT")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.extension.isAllowedFileSchemeAccess").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("chrome.scripting.ExecutionWorld.MAIN").toString(), "MAIN")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.storage.managed.get").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.privacy.services.passwordSavingEnabled.get").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("chrome.webRequest.OnHeadersReceivedOptions.EXTRA_HEADERS").toString(), "extraHeaders")
+    }
+
+    func testFrozenWebKitLikeHostObjectsPatchViaPrototype() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var seenSpecs = [];
+        var EventProto = {
+          addListener: function (cb, filter, spec) {
+            if (spec && spec.indexOf("blocking") >= 0) throw new Error("blocking not supported");
+            seenSpecs.push(spec ? spec.join(",") : "");
+          }
+        };
+        var NamespaceProto = {};
+        var RuntimeProto = { id: "x", getManifest: function () { return { permissions: ["offscreen"] }; } };
+        var ScriptingProto = {};
+        var webReqEvent = Object.freeze(Object.create(EventProto));
+        var otherEvent = Object.freeze(Object.create(EventProto));
+        var runtimeObj = Object.freeze(Object.create(RuntimeProto));
+        var scriptingObj = Object.freeze(Object.create(ScriptingProto));
+        var webReqObj = Object.freeze({ onBeforeSendHeaders: webReqEvent });
+        var chrome = Object.freeze(Object.assign(Object.create(NamespaceProto), {
+          runtime: runtimeObj,
+          scripting: scriptingObj,
+          webRequest: webReqObj
+        }));
+        var browser = Object.freeze(Object.assign(Object.create(NamespaceProto), {
+          runtime: Object.freeze(Object.create(RuntimeProto)),
+          scripting: Object.freeze(Object.create(ScriptingProto)),
+          webRequest: Object.freeze({ onBeforeSendHeaders: Object.freeze(Object.create(EventProto)) })
+        }));
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("chrome.scripting.ExecutionWorld.ISOLATED").toString(), "ISOLATED")
+        XCTAssertEqual(context.evaluateScript("browser.scripting.ExecutionWorld.ISOLATED").toString(), "ISOLATED")
+        XCTAssertEqual(context.evaluateScript("chrome.offscreen.Reason.DOM_PARSER").toString(), "DOM_PARSER")
+        XCTAssertEqual(context.evaluateScript("browser.offscreen.Reason.DOM_PARSER").toString(), "DOM_PARSER")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.runtime.setUninstallURL").toString(), "function")
+        XCTAssertEqual(context.evaluateScript("typeof browser.runtime.setUninstallURL").toString(), "function")
+        // webRequest event strips blocking on both chrome and browser; non-webRequest events pass through unchanged.
+        context.evaluateScript("""
+        chrome.webRequest.onBeforeSendHeaders.addListener(function () {}, { urls: ["<all_urls>"] }, ["blocking", "requestHeaders"]);
+        browser.webRequest.onBeforeSendHeaders.addListener(function () {}, { urls: ["<all_urls>"] }, ["blocking", "asyncBlocking", "extraHeaders"]);
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("seenSpecs.join('|')").toString(), "requestHeaders|extraHeaders")
+        context.evaluateScript("""
+        var otherThrew = false;
+        try { otherEvent.addListener(function () {}, {}, ["blocking"]); } catch (e) { otherThrew = true; }
+        """)
+        XCTAssertTrue(context.evaluateScript("otherThrew").toBool())
     }
 
     func testStandInsAreOnlyForExtensionsThatAskForThem() throws {
@@ -204,7 +297,42 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertNil(context.exception)
         XCTAssertEqual(context.evaluateScript("typeof chrome.offscreen").toString(), "undefined")
         XCTAssertEqual(context.evaluateScript("typeof chrome.sidePanel").toString(), "undefined")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.privacy").toString(), "undefined")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.notifications").toString(), "undefined")
         XCTAssertEqual(context.evaluateScript("typeof chrome.runtime.requestUpdateCheck").toString(), "function")
+    }
+
+    func testUnansweredMessagesAndPrintedErrorsAreKept() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var kept = [];
+        var console = { error: function () { this.printed = true; } };
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          sendMessage: function (message, callback) {
+            this.lastError = { message: "Could not establish connection. Receiving end does not exist." };
+            callback(undefined);
+            this.lastError = undefined;
+          }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        XCTAssertNil(context.exception)
+        context.evaluateScript("""
+        var answered = false;
+        chrome.runtime.sendMessage({ type: "get" }, function () { answered = true; });
+        kept.push(__zbrowserLastError);
+        console.error("Worker failed", "again");
+        kept.push(__zbrowserLastError);
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("answered && console.printed").toBool())
+        XCTAssertEqual(
+            context.evaluateScript("kept[0]").toString(),
+            "runtime.sendMessage: Could not establish connection. Receiving end does not exist."
+        )
+        XCTAssertEqual(context.evaluateScript("kept[1]").toString(), "[console.error] Worker failed again")
     }
 
     func testCommentsAreTakenOutsideStringsOnly() {

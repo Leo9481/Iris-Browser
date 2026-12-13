@@ -167,12 +167,23 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     /// The `updatedAt` of the package each context was loaded from.
     private var loadedStamps: [UUID: Date] = [:]
     private var loading: Set<UUID> = []
+    /// Errors reported by `loadBackgroundContent`, keyed by extension id.
+    private var backgroundLoadErrors: [UUID: String] = [:]
+    /// Notification tokens for `WKWebExtensionContext.errorsDidUpdateNotification`.
+    private var errorObservers: [UUID: NSObjectProtocol] = [:]
     private var syncedRevision = -1
     /// True while a tab an extension asked for is being opened.
     private var openingForExtension = false
     private var tabs: [String: WebExtensionTab] = [:]
     private lazy var normalWindow = WebExtensionWindow(isPrivate: false, host: self)
     private lazy var privateWindow = WebExtensionWindow(isPrivate: true, host: self)
+
+    /// Safari's ending for the user agent of extension pages, as normal
+    /// tabs send it: without it they name no browser at all, and an
+    /// extension checking which browser it's in can take a wrong turn.
+    private static var extensionApplicationName: String {
+        BrowserNavigationPolicy.safariApplicationName(systemVersion: UIDevice.current.systemVersion)
+    }
 
     init(store: WebExtensionStore = .shared) {
         self.store = store
@@ -181,6 +192,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         configuration.defaultWebsiteDataStore = .default()
         let pages = configuration.webViewConfiguration ?? WKWebViewConfiguration()
         pages.websiteDataStore = .default()
+        pages.applicationNameForUserAgent = Self.extensionApplicationName
         configuration.webViewConfiguration = pages
         controller = WKWebExtensionController(configuration: configuration)
         super.init()
@@ -205,6 +217,10 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             return loadedStamps[id] != item.updatedAt
         }
         for (id, context) in stale {
+            if let observer = errorObservers.removeValue(forKey: id) {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            backgroundLoadErrors[id] = nil
             try? controller.unload(context)
             contexts[id] = nil
             loadedStamps[id] = nil
@@ -270,19 +286,62 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             guard let current = store.item(id), current.enabled, contexts[id] == nil else { return }
             let context = WKWebExtensionContext(for: webExtension)
             // Stable, so its storage and its pages' address stay its own.
+            // Trailing slash keeps `baseURL` canonical for `runtime.getURL`
+            // and exact `sender.url` checks.
             context.uniqueIdentifier = id.uuidString
-            if let base = URL(string: "webkit-extension://\(id.uuidString.lowercased())") {
+            if let base = URL(string: "webkit-extension://\(id.uuidString.lowercased())/") {
                 context.baseURL = base
             }
             apply(current, to: context)
             try controller.load(context)
             contexts[id] = context
             loadedStamps[id] = current.updatedAt
+            backgroundLoadErrors[id] = nil
             state.loaded.insert(id)
             state.loadErrors[id] = nil
             state.actionRevision += 1
+            observeErrors(of: context, id: id)
+            wakeBackground(of: context, id: id)
         } catch {
             state.loadErrors[id] = error.localizedDescription
+        }
+    }
+
+    /// Watches async WebKit context errors (`backgroundContentFailedToLoad`,
+    /// JS exceptions from the background) so Settings and the menu update.
+    private func observeErrors(of context: WKWebExtensionContext, id: UUID) {
+        if let existing = errorObservers.removeValue(forKey: id) {
+            NotificationCenter.default.removeObserver(existing)
+        }
+        errorObservers[id] = NotificationCenter.default.addObserver(
+            forName: WKWebExtensionContext.errorsDidUpdateNotification,
+            object: context,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.state.actionRevision += 1
+            }
+        }
+    }
+
+    /// Explicitly starts a non-persistent background worker or event page so
+    /// its `runtime.onMessage` / `runtime.onConnect` listeners register before
+    /// the reader opens its popup. Fire-and-forget: WebKit may leave the
+    /// completion handler uncalled on a fatal worker startup crash, reporting
+    /// `backgroundContentFailedToLoad` via `errorsDidUpdateNotification` instead.
+    private func wakeBackground(of context: WKWebExtensionContext, id: UUID) {
+        guard context.webExtension.hasBackgroundContent else { return }
+        context.loadBackgroundContent { [weak self] error in
+            let description = error.map(Self.describe)
+            Task { @MainActor [weak self] in
+                guard let self, self.contexts[id] != nil else { return }
+                if let description {
+                    self.backgroundLoadErrors[id] = description
+                    self.state.actionRevision += 1
+                } else {
+                    self.backgroundLoadErrors[id] = nil
+                }
+            }
         }
     }
 
@@ -352,6 +411,9 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
 
     func pageActivated(_ page: OpenPage, previous: OpenPage?) {
         guard !contexts.isEmpty else { return }
+        if previous?.model.isPrivate != page.model.isPrivate {
+            controller.didFocusWindow(window(isPrivate: page.model.isPrivate))
+        }
         controller.didActivateTab(tab(for: page), previousActiveTab: previous.map(tab(for:)))
     }
 
@@ -387,6 +449,10 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     /// does its work. Counts as the reader using it on that page (`activeTab`).
     func performAction(_ id: UUID, on model: MiniBrowserModel) {
         guard let context = contexts[id] else { return }
+        // Wake the background at action time too: iOS suspends idle
+        // non-persistent backgrounds, and WebKit's `runtime.connect` only
+        // reaches contexts alive when the port opens.
+        wakeBackground(of: context, id: id)
         let page = OpenPagesStore.shared.allPages.first { $0.model === model }
         context.performAction(for: page.map(tab(for:)))
     }
@@ -408,11 +474,24 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     // MARK: - Error log
 
     /// What went wrong in a loaded extension, newest first: what its own
-    /// code ran into (kept by the compatibility layer) and what WebKit noted.
+    /// code ran into (kept by the compatibility layer) and what WebKit noted
+    /// (manifest errors, context errors, and background load failures).
     func errorLog(for id: UUID) async -> ExtensionErrorLog {
         guard let context = contexts[id] else { return .unavailable }
-        let fromWebKit = context.errors.enumerated().map { index, error in
-            ExtensionErrorEntry(id: -1 - index, time: nil, place: "WebKit", message: error.localizedDescription)
+        var fromWebKit: [ExtensionErrorEntry] = []
+        var seen = Set<String>()
+        func addWebKit(_ place: String, _ message: String) {
+            guard !message.isEmpty, seen.insert("\(place)|\(message)").inserted else { return }
+            fromWebKit.append(ExtensionErrorEntry(id: -1 - fromWebKit.count, time: nil, place: place, message: message))
+        }
+        if let bgError = backgroundLoadErrors[id] {
+            addWebKit("WebKit (background)", bgError)
+        }
+        for error in context.errors {
+            addWebKit("WebKit", Self.describe(error))
+        }
+        for error in context.webExtension.errors {
+            addWebKit("WebKit (manifest)", Self.describe(error))
         }
         let value: Any?
         switch await runInErrorsPage(of: id, ExtensionCompatLayer.readScript) {
@@ -429,7 +508,22 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         return .entries(logged + fromWebKit)
     }
 
+    private nonisolated static func describe(_ error: any Error) -> String {
+        let ns = error as NSError
+        var parts = [ns.localizedDescription]
+        if let debug = ns.userInfo[NSDebugDescriptionErrorKey] as? String,
+           !debug.isEmpty, debug != ns.localizedDescription {
+            parts.append(debug)
+        }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            let text = underlying.localizedDescription
+            if !text.isEmpty, !parts.contains(text) { parts.append(text) }
+        }
+        return "\(parts.joined(separator: " — ")) [\(ns.domain) \(ns.code)]"
+    }
+
     func clearErrorLog(for id: UUID) async {
+        backgroundLoadErrors[id] = nil
         _ = await runInErrorsPage(of: id, ExtensionCompatLayer.clearScript)
     }
 

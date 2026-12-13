@@ -421,7 +421,7 @@ private struct WebExtensionErrorsSection: View {
                 }
             }
         }
-        .task(id: id) {
+        .task(id: "\(id.uuidString)-\(host.state.actionRevision)") {
             log = await host.errorLog(for: id)
         }
     }

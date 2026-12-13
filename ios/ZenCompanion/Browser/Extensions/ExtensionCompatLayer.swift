@@ -51,19 +51,34 @@ enum ExtensionCompatLayer {
                 background["scripts"] = scripts
             }
             if let worker = background["service_worker"] as? String,
-               let path = packagePath(worker), isPlain(path),
-               (path as NSString).lastPathComponent != workerName {
-                let folderPath = (path as NSString).deletingLastPathComponent
-                let wrapper = folderPath.isEmpty ? workerName : folderPath + "/" + workerName
-                let body = (background["type"] as? String) == "module"
-                    ? "import \"/\(scriptName)\";\nimport \"/\(path)\";\n"
-                    : "importScripts(\"/\(scriptName)\", \"/\(path)\");\n"
-                let wrapperURL = folder.appendingPathComponent(wrapper)
-                try FileManager.default.createDirectory(
-                    at: wrapperURL.deletingLastPathComponent(), withIntermediateDirectories: true
-                )
-                try Data(body.utf8).write(to: wrapperURL)
-                background["service_worker"] = wrapper
+               let path = packagePath(worker), isPlain(path) {
+                let isModule = (background["type"] as? String) == "module"
+                let originalPath: String?
+                let wrapper: String
+                if (path as NSString).lastPathComponent == workerName {
+                    wrapper = path
+                    originalPath = existingWorkerTarget(in: folder.appendingPathComponent(wrapper))
+                } else {
+                    let folderPath = (path as NSString).deletingLastPathComponent
+                    wrapper = folderPath.isEmpty ? workerName : folderPath + "/" + workerName
+                    originalPath = path
+                }
+                if let original = originalPath, isPlain(original) {
+                    let body = workerWrapper(original: original, isModule: isModule)
+                    let wrapperURL = folder.appendingPathComponent(wrapper)
+                    try FileManager.default.createDirectory(
+                        at: wrapperURL.deletingLastPathComponent(), withIntermediateDirectories: true
+                    )
+                    try Data(body.utf8).write(to: wrapperURL)
+                    background["service_worker"] = wrapper
+                }
+            } else if background["page"] != nil || background["scripts"] != nil,
+                      (manifest["manifest_version"] as? Int ?? 2) < 3 {
+                // WebKit on iOS runs only non-persistent backgrounds, and an
+                // MV2 one without `persistent` counts as persistent.
+                if (background["persistent"] as? Bool) != false {
+                    background["persistent"] = false
+                }
             }
             manifest["background"] = background
         }
@@ -76,6 +91,63 @@ enum ExtensionCompatLayer {
         try output.write(to: manifestURL)
         try addTag(toPagesIn: folder, popups: popups)
         return true
+    }
+
+    /// Generates the service worker wrapper that runs `zbrowser-compat.js`
+    /// before the extension's own worker.
+    ///
+    /// - Module workers MUST use static `import` statements (WebKit rejects
+    ///   dynamic `import()` inside Service Workers).
+    /// - Classic workers wrap `importScripts` in `try/catch`: a throw while
+    ///   the extension's code starts is logged, and the worker stays alive
+    ///   long enough for the log to be written.
+    static func workerWrapper(original: String, isModule: Bool) -> String {
+        if isModule {
+            return "// zbrowser-original: \(original)\nimport \"/\(scriptName)\";\nimport \"/\(original)\";\n"
+        }
+        return """
+        // zbrowser-original: \(original)
+        importScripts("/\(scriptName)");
+        try {
+          importScripts("/\(original)");
+        } catch (e) {
+          if (typeof __zbrowserReport === "function") {
+            var detail = e && e.stack ? e.stack : (e && e.message ? (e.name || "Error") + ": " + e.message : String(e));
+            __zbrowserReport("Background startup error: " + detail);
+          }
+        }
+
+        """
+    }
+
+    /// Extracts the original worker path from a previously generated wrapper,
+    /// so upgrades re-generate the wrapper cleanly without touching manifest.json.
+    static func existingWorkerTarget(in wrapperURL: URL) -> String? {
+        guard let text = try? String(contentsOf: wrapperURL, encoding: .utf8) else { return nil }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("// zbrowser-original:") {
+                let value = trimmed.dropFirst("// zbrowser-original:".count).trimmingCharacters(in: .whitespaces)
+                if let path = packagePath(value), isPlain(path) { return path }
+            }
+        }
+        // Legacy wrappers created before the header comment.
+        let patterns = [
+            #"importScripts\("/zbrowser-compat\.js",\s*"/([^"]+)"\)"#,
+            #"import\s+"/([^"]+)";\s*$"#,
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else { continue }
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            let matches = regex.matches(in: text, range: range)
+            for match in matches.reversed() where match.numberOfRanges > 1 {
+                guard let swiftRange = Range(match.range(at: 1), in: text) else { continue }
+                let candidate = String(text[swiftRange])
+                if candidate == scriptName { continue }
+                if let path = packagePath(candidate), isPlain(path) { return path }
+            }
+        }
+        return nil
     }
 
     /// [data] read as a JSON object, with `//` and `/* */` comments allowed.
@@ -233,9 +305,22 @@ enum ExtensionCompatLayer {
       var asked = [].concat(manifest.permissions || [], manifest.optional_permissions || []);
       function asks(name) { return asked.indexOf(name) >= 0; }
 
+      function formatValue(v) {
+        if (v instanceof Error) {
+          return v.stack ? String(v.stack) : ((v.name || "Error") + ": " + v.message);
+        }
+        if (v && typeof v === "object") {
+          if (typeof v.stack === "string" && v.stack) return v.stack;
+          if (typeof v.message === "string" && v.message) return (v.name || "Error") + ": " + v.message;
+          try { return JSON.stringify(v); } catch (e) {}
+        }
+        return String(v);
+      }
+
       function report(message) {
+        var entry = { time: Date.now(), where: where, message: String(message).slice(0, 2000) };
+        g.__zbrowserLastError = entry.message;
         try {
-          var text = String(message).slice(0, 2000);
           if (typeof indexedDB === "undefined") return;
           var request = indexedDB.open("zbrowser-errors", 1);
           request.onupgradeneeded = function () {
@@ -245,7 +330,7 @@ enum ExtensionCompatLayer {
             var db = request.result;
             var tx = db.transaction("log", "readwrite");
             var store = tx.objectStore("log");
-            store.add({ time: Date.now(), where: where, message: text });
+            store.add(entry);
             var count = store.count();
             count.onsuccess = function () {
               var extra = count.result - KEEP;
@@ -264,15 +349,15 @@ enum ExtensionCompatLayer {
 
       if (g.addEventListener) {
         g.addEventListener("error", function (event) {
+          var detail = event.error ? formatValue(event.error) : (event.message || "Error");
           var file = event.filename ? String(event.filename).split("/").pop() : "";
-          report((event.message || "Error") + (file ? " (" + file + ":" + event.lineno + ")" : ""));
+          var loc = file ? " (" + file + ":" + event.lineno + (event.colno ? ":" + event.colno : "") + ")" : "";
+          report(detail.indexOf(file) >= 0 && file ? detail : detail + loc);
         });
         // Kept only if nothing handles the promise within a second.
         var pending = typeof Map === "function" ? new Map() : null;
         g.addEventListener("unhandledrejection", function (event) {
-          var reason = event.reason;
-          var text = reason && (reason.message || reason.name) ? (reason.name || "Error") + ": " + reason.message : String(reason);
-          var line = "Unhandled promise rejection: " + text;
+          var line = "Unhandled promise rejection: " + formatValue(event.reason);
           var promise = event.promise;
           if (!pending || !promise || typeof setTimeout !== "function") { report(line); return; }
           pending.set(promise, line);
@@ -284,6 +369,23 @@ enum ExtensionCompatLayer {
           if (pending && event.promise) pending.delete(event.promise);
         });
       }
+
+      // Tee console.error so caught extension failures still reach Settings > Errors.
+      try {
+        if (g.console && typeof g.console.error === "function" && !g.console.error.__zbrowser) {
+          var origConsoleError = g.console.error;
+          var wrappedConsoleError = function () {
+            try {
+              var parts = [];
+              for (var i = 0; i < arguments.length; i++) parts.push(formatValue(arguments[i]));
+              if (parts.length) report("[console.error] " + parts.join(" "));
+            } catch (e) {}
+            return origConsoleError.apply(this, arguments);
+          };
+          wrappedConsoleError.__zbrowser = true;
+          g.console.error = wrappedConsoleError;
+        }
+      } catch (e) {}
 
       function event() {
         var listeners = [];
@@ -305,54 +407,357 @@ enum ExtensionCompatLayer {
           return Promise.resolve(value);
         };
       }
-      function fill(object, name, value) {
-        try {
-          if (object && object[name] === undefined) {
-            Object.defineProperty(object, name, { value: value, configurable: true, writable: true, enumerable: true });
-          }
-        } catch (e) {}
+      function rejected(message) {
+        return function () {
+          return Promise.reject(new Error(message));
+        };
       }
-      function replace(object, name, value) {
-        try { object[name] = value; } catch (e) {}
+      function defineOn(target, name, value) {
+        if (!target) return false;
         try {
-          if (object[name] !== value) {
-            Object.defineProperty(object, name, { value: value, configurable: true, writable: true });
+          Object.defineProperty(target, name, {
+            value: value, configurable: true, writable: true, enumerable: true
+          });
+          if (target[name] === value) return true;
+        } catch (e) {}
+        try {
+          target[name] = value;
+          if (target[name] === value) return true;
+        } catch (e) {}
+        return false;
+      }
+      // WebKit's JSWebExtensionAPI* host objects silently ignore
+      // Object.defineProperty on the instance. Fall back to their prototype
+      // so missing members appear on both `chrome` and `browser` without
+      // replacing either global (which WebKit uses to dispatch native events).
+      function fill(object, name, value) {
+        if (!object) return false;
+        try { if (object[name] !== undefined) return false; } catch (e) { return false; }
+        if (defineOn(object, name, value)) return true;
+        try {
+          var proto = Object.getPrototypeOf(object);
+          if (proto && proto !== Object.prototype && proto[name] === undefined) {
+            return defineOn(proto, name, value);
           }
         } catch (e) {}
+        return false;
+      }
+      function chromeSetting(defaultValue) {
+        return {
+          get: resolved({ value: defaultValue, levelOfControl: "not_controllable" }),
+          set: resolved(undefined),
+          clear: resolved(undefined),
+          onChange: event()
+        };
+      }
+      function managedStorageArea() {
+        var readEmpty = function (keys) {
+          var out = {};
+          if (keys && typeof keys === "object" && !Array.isArray(keys)) {
+            var names = Object.keys(keys);
+            for (var i = 0; i < names.length; i++) out[names[i]] = keys[names[i]];
+          }
+          var last = arguments[arguments.length - 1];
+          if (typeof last === "function") later(last, [out]);
+          return Promise.resolve(out);
+        };
+        return {
+          get: readEmpty,
+          getKeys: resolved([]),
+          getBytesInUse: resolved(0),
+          set: rejected("storage.managed is read-only"),
+          remove: rejected("storage.managed is read-only"),
+          clear: rejected("storage.managed is read-only"),
+          onChanged: event()
+        };
       }
 
+      var resourceTypes = {
+        MAIN_FRAME: "main_frame", SUB_FRAME: "sub_frame", STYLESHEET: "stylesheet",
+        SCRIPT: "script", IMAGE: "image", FONT: "font", OBJECT: "object",
+        XMLHTTPREQUEST: "xmlhttprequest", PING: "ping", CSP_REPORT: "csp_report",
+        MEDIA: "media", WEBSOCKET: "websocket", WEBTRANSPORT: "webtransport",
+        WEBBUNDLE: "webbundle", OTHER: "other"
+      };
       var requestEvents = [
         "onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived", "onAuthRequired",
         "onResponseStarted", "onBeforeRedirect", "onCompleted", "onErrorOccurred"
       ];
+      var navEvents = [
+        "onBeforeNavigate", "onCommitted", "onDOMContentLoaded", "onCompleted",
+        "onErrorOccurred", "onCreatedNavigationTarget", "onReferenceFragmentUpdated",
+        "onTabReplaced", "onHistoryStateUpdated"
+      ];
+      var webRequestTargets = typeof WeakSet === "function" ? new WeakSet() : null;
+      function stripBlocking(spec) {
+        return Array.isArray(spec)
+          ? spec.filter(function (s) { return s !== "blocking" && s !== "asyncBlocking"; })
+          : spec;
+      }
 
+      function wrapWebRequestEvent(target, name) {
+        var add = target.addListener;
+        if (typeof add !== "function" || add.__zbrowser) return;
+        if (add.__zbrowserProto) {
+          if (webRequestTargets) webRequestTargets.add(target);
+          return;
+        }
+        var watching = function (callback, filter, spec) {
+          var options = stripBlocking(spec);
+          try {
+            return options === undefined ? add.call(target, callback, filter) : add.call(target, callback, filter, options);
+          } catch (e) {
+            report("webRequest." + name + ": " + formatValue(e));
+          }
+        };
+        watching.__zbrowser = true;
+        if (defineOn(target, "addListener", watching)) return;
+        // WebKit's event objects share a prototype whose addListener can be
+        // wrapped once, filtering only registered webRequest event targets.
+        if (!webRequestTargets) return;
+        webRequestTargets.add(target);
+        try {
+          var proto = Object.getPrototypeOf(target);
+          if (!proto || proto === Object.prototype) return;
+          var protoAdd = proto.addListener;
+          if (typeof protoAdd !== "function" || protoAdd.__zbrowserProto) return;
+          var protoWatching = function (callback, filter, spec) {
+            if (!webRequestTargets.has(this)) {
+              return protoAdd.apply(this, arguments);
+            }
+            var options = stripBlocking(spec);
+            try {
+              return options === undefined ? protoAdd.call(this, callback, filter) : protoAdd.call(this, callback, filter, options);
+            } catch (e) {
+              report("webRequest.addListener: " + formatValue(e));
+            }
+          };
+          protoWatching.__zbrowserProto = true;
+          defineOn(proto, "addListener", protoWatching);
+        } catch (e) {}
+      }
+
+      function wrapMessaging(runtime) {
+        if (!runtime) return;
+        var wrapMethod = function (methodName, wrapperFactory) {
+          var fn = runtime[methodName];
+          if (typeof fn !== "function" || fn.__zbrowser) return;
+          var wrapped = wrapperFactory(fn);
+          wrapped.__zbrowser = true;
+          if (defineOn(runtime, methodName, wrapped)) return;
+          try {
+            var proto = Object.getPrototypeOf(runtime);
+            if (proto && proto !== Object.prototype && typeof proto[methodName] === "function" && !proto[methodName].__zbrowser) {
+              var protoWrapped = wrapperFactory(proto[methodName]);
+              protoWrapped.__zbrowser = true;
+              defineOn(proto, methodName, protoWrapped);
+            }
+          } catch (e) {}
+        };
+        wrapMethod("sendMessage", function (orig) {
+          return function () {
+            var args = Array.prototype.slice.call(arguments);
+            var lastIdx = args.length - 1;
+            var hasCallback = lastIdx >= 0 && typeof args[lastIdx] === "function";
+            var selfRuntime = this;
+            if (hasCallback) {
+              var cb = args[lastIdx];
+              args[lastIdx] = function () {
+                try {
+                  var err = selfRuntime && selfRuntime.lastError;
+                  if (err && err.message) report("runtime.sendMessage: " + err.message);
+                } catch (e) {}
+                return cb.apply(this, arguments);
+              };
+            }
+            var result;
+            try {
+              result = orig.apply(this, args);
+            } catch (e) {
+              report("runtime.sendMessage threw: " + formatValue(e));
+              throw e;
+            }
+            if (!hasCallback && result && typeof result.then === "function") {
+              result.then(undefined, function (err) {
+                report("runtime.sendMessage rejected: " + formatValue(err));
+              });
+            }
+            return result;
+          };
+        });
+        wrapMethod("connect", function (orig) {
+          return function () {
+            var port;
+            try {
+              port = orig.apply(this, arguments);
+            } catch (e) {
+              report("runtime.connect threw: " + formatValue(e));
+              throw e;
+            }
+            try {
+              if (port && port.onDisconnect && typeof port.onDisconnect.addListener === "function") {
+                var selfRuntime = this;
+                port.onDisconnect.addListener(function (p) {
+                  try {
+                    var err = (p && p.error) || (selfRuntime && selfRuntime.lastError);
+                    if (err && err.message) report("runtime.connect (" + (port.name || "port") + "): " + err.message);
+                  } catch (e) {}
+                });
+              }
+            } catch (e) {}
+            return port;
+          };
+        });
+      }
+
+      var patched = typeof WeakSet === "function" ? new WeakSet() : null;
       function patch(api) {
         if (!api || typeof api !== "object") return;
-        try { if (api.__zbrowserPatched) return; api.__zbrowserPatched = true; } catch (e) {}
+        if (patched) {
+          if (patched.has(api)) return;
+          patched.add(api);
+        }
         var runtime = api.runtime;
         if (runtime) {
-          ["onUpdateAvailable", "onRestartRequired", "onSuspend", "onSuspendCanceled", "onBrowserUpdateAvailable"]
+          ["onUpdateAvailable", "onRestartRequired", "onSuspend", "onSuspendCanceled", "onBrowserUpdateAvailable", "onUserScriptMessage", "onUserScriptConnect"]
             .forEach(function (name) { fill(runtime, name, event()); });
           fill(runtime, "requestUpdateCheck", function () {
             var last = arguments[arguments.length - 1];
             if (typeof last === "function") later(last, ["no_update", {}]);
             return Promise.resolve({ status: "no_update", version: "" });
           });
+          fill(runtime, "setUninstallURL", resolved(undefined));
+          fill(runtime, "getContexts", resolved([]));
+          fill(runtime, "OnInstalledReason", {
+            INSTALL: "install", UPDATE: "update", CHROME_UPDATE: "chrome_update", SHARED_MODULE_UPDATE: "shared_module_update"
+          });
+          fill(runtime, "OnRestartRequiredReason", {
+            APP_UPDATE: "app_update", OS_UPDATE: "os_update", PERIODIC: "periodic"
+          });
+          fill(runtime, "ContextType", {
+            TAB: "TAB", POPUP: "POPUP", BACKGROUND: "BACKGROUND",
+            OFFSCREEN_DOCUMENT: "OFFSCREEN_DOCUMENT", SIDE_PANEL: "SIDE_PANEL"
+          });
+          fill(runtime, "PlatformOs", {
+            MAC: "mac", WIN: "win", ANDROID: "android", CROS: "cros",
+            LINUX: "linux", OPENBSD: "openbsd", FUCHSIA: "fuchsia"
+          });
+          fill(runtime, "PlatformArch", {
+            ARM: "arm", ARM64: "arm64", X86_32: "x86-32", X86_64: "x86-64", MIPS: "mips", MIPS64: "mips64"
+          });
+          wrapMessaging(runtime);
+        }
+        if (api.extension) {
+          fill(api.extension, "isAllowedFileSchemeAccess", resolved(false));
+          fill(api.extension, "isAllowedIncognitoAccess", resolved(false));
+        }
+        if (api.scripting) {
+          fill(api.scripting, "ExecutionWorld", { ISOLATED: "ISOLATED", MAIN: "MAIN" });
+        }
+        if (api.storage) {
+          fill(api.storage, "managed", managedStorageArea());
+        }
+        if (api.permissions) {
+          fill(api.permissions, "onAdded", event());
+          fill(api.permissions, "onRemoved", event());
+        }
+        if (api.action) {
+          fill(api.action, "getUserSettings", resolved({ isOnToolbar: true }));
+        }
+        if (api.browserAction) {
+          fill(api.browserAction, "getUserSettings", resolved({ isOnToolbar: true }));
+        }
+        if (api.declarativeNetRequest) {
+          fill(api.declarativeNetRequest, "DYNAMIC_RULESET_ID", "_dynamic");
+          fill(api.declarativeNetRequest, "SESSION_RULESET_ID", "_session");
+          fill(api.declarativeNetRequest, "ResourceType", resourceTypes);
+          fill(api.declarativeNetRequest, "RuleActionType", {
+            BLOCK: "block", REDIRECT: "redirect", ALLOW: "allow",
+            UPGRADE_SCHEME: "upgradeScheme", MODIFY_HEADERS: "modifyHeaders",
+            ALLOW_ALL_REQUESTS: "allowAllRequests"
+          });
+          fill(api.declarativeNetRequest, "HeaderOperation", {
+            APPEND: "append", SET: "set", REMOVE: "remove"
+          });
+          fill(api.declarativeNetRequest, "DomainType", {
+            FIRST_PARTY: "firstParty", THIRD_PARTY: "thirdParty"
+          });
+        }
+        if (api.webNavigation) {
+          navEvents.forEach(function (name) { fill(api.webNavigation, name, event()); });
+        }
+        if (manifest.commands) {
+          fill(api, "commands", { onCommand: event(), getAll: resolved([]) });
+          if (api.commands) {
+            fill(api.commands, "onCommand", event());
+            fill(api.commands, "getAll", resolved([]));
+          }
+        }
+        if (asks("contextMenus") || asks("menus")) {
+          var menuTypes = {
+            ALL: "all", PAGE: "page", FRAME: "frame", SELECTION: "selection",
+            LINK: "link", EDITABLE: "editable", IMAGE: "image", VIDEO: "video",
+            AUDIO: "audio", LAUNCHER: "launcher", BROWSER_ACTION: "browser_action",
+            PAGE_ACTION: "page_action", ACTION: "action"
+          };
+          if (api.contextMenus) {
+            fill(api.contextMenus, "ContextType", menuTypes);
+            fill(api.contextMenus, "onClicked", event());
+          }
+          if (api.menus) {
+            fill(api.menus, "ContextType", menuTypes);
+            fill(api.menus, "onClicked", event());
+          }
         }
         // Only for extensions that ask for them, so one that checks
         // whether they exist still takes its other way.
         if (asks("offscreen")) fill(api, "offscreen", {
-          Reason: {},
+          Reason: {
+            TESTING: "TESTING", AUDIO_PLAYBACK: "AUDIO_PLAYBACK",
+            IFRAME_SCRIPTING: "IFRAME_SCRIPTING", DOM_SCRAPING: "DOM_SCRAPING",
+            BLOBS: "BLOBS", DOM_PARSER: "DOM_PARSER", USER_MEDIA: "USER_MEDIA",
+            DISPLAY_MEDIA: "DISPLAY_MEDIA", WEB_RTC: "WEB_RTC", CLIPBOARD: "CLIPBOARD",
+            LOCAL_STORAGE: "LOCAL_STORAGE", WORKERS: "WORKERS",
+            BATTERY_STATUS: "BATTERY_STATUS", MATCH_MEDIA: "MATCH_MEDIA",
+            GEOLOCATION: "GEOLOCATION"
+          },
           createDocument: resolved(undefined),
           closeDocument: resolved(undefined),
           hasDocument: resolved(false)
+        });
+        if (asks("privacy")) fill(api, "privacy", {
+          network: {
+            networkPredictionEnabled: chromeSetting(false),
+            webRTCIPHandlingPolicy: chromeSetting("default")
+          },
+          services: {
+            autofillEnabled: chromeSetting(false),
+            autofillAddressEnabled: chromeSetting(false),
+            autofillCreditCardEnabled: chromeSetting(false),
+            passwordSavingEnabled: chromeSetting(false)
+          },
+          websites: {
+            thirdPartyCookiesAllowed: chromeSetting(false),
+            hyperlinkAuditingEnabled: chromeSetting(false),
+            referrersEnabled: chromeSetting(true),
+            doNotTrackEnabled: chromeSetting(false)
+          }
+        });
+        if (asks("notifications")) fill(api, "notifications", {
+          onClicked: event(),
+          onClosed: event(),
+          onButtonClicked: event(),
+          onPermissionLevelChanged: event(),
+          onShowSettings: event()
         });
         if (asks("sidePanel") || manifest.side_panel) fill(api, "sidePanel", {
           setOptions: resolved(undefined),
           getOptions: resolved({}),
           setPanelBehavior: resolved(undefined),
           getPanelBehavior: resolved({}),
-          open: resolved(undefined)
+          open: resolved(undefined),
+          onOpened: event(),
+          onClosed: event()
         });
         if (manifest.sidebar_action) fill(api, "sidebarAction", {
           setPanel: resolved(undefined), getPanel: resolved(""), open: resolved(undefined),
@@ -361,23 +766,20 @@ enum ExtensionCompatLayer {
         });
         var webRequest = api.webRequest;
         if (webRequest) {
+          fill(webRequest, "ResourceType", resourceTypes);
+          fill(webRequest, "OnBeforeRequestOptions", { BLOCKING: "blocking", REQUEST_BODY: "requestBody", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnBeforeSendHeadersOptions", { REQUEST_HEADERS: "requestHeaders", BLOCKING: "blocking", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnSendHeadersOptions", { REQUEST_HEADERS: "requestHeaders", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnHeadersReceivedOptions", { BLOCKING: "blocking", RESPONSE_HEADERS: "responseHeaders", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnAuthRequiredOptions", { RESPONSE_HEADERS: "responseHeaders", BLOCKING: "blocking", ASYNC_BLOCKING: "asyncBlocking", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnResponseStartedOptions", { RESPONSE_HEADERS: "responseHeaders", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnBeforeRedirectOptions", { RESPONSE_HEADERS: "responseHeaders", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnCompletedOptions", { RESPONSE_HEADERS: "responseHeaders", EXTRA_HEADERS: "extraHeaders" });
+          fill(webRequest, "OnErrorOccurredOptions", { EXTRA_HEADERS: "extraHeaders" });
           requestEvents.forEach(function (name) {
             var target = webRequest[name];
             if (!target) { fill(webRequest, name, event()); return; }
-            var add = target.addListener;
-            if (typeof add !== "function" || add.__zbrowser) return;
-            var watching = function (callback, filter, spec) {
-              var options = Array.isArray(spec)
-                ? spec.filter(function (s) { return s !== "blocking" && s !== "asyncBlocking"; })
-                : spec;
-              try {
-                return options === undefined ? add.call(target, callback, filter) : add.call(target, callback, filter, options);
-              } catch (e) {
-                report("webRequest." + name + ": " + (e && e.message ? e.message : e));
-              }
-            };
-            watching.__zbrowser = true;
-            replace(target, "addListener", watching);
+            wrapWebRequestEvent(target, name);
           });
         }
       }
