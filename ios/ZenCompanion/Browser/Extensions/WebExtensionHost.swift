@@ -58,6 +58,15 @@ struct ExtensionErrorEntry: Identifiable, Equatable {
     let message: String
 }
 
+/// An extension's error log as its page in Settings shows it.
+enum ExtensionErrorLog: Equatable {
+    case entries([ExtensionErrorEntry])
+    /// Installed before the compatibility layer: nothing records its errors.
+    case notRecorded
+    /// Turned off, or its log didn't open in time.
+    case unavailable
+}
+
 /// Loads a page and says when it's there, or that it didn't come in 5 s.
 @MainActor
 private final class ExtensionPageLoader: NSObject, WKNavigationDelegate {
@@ -252,7 +261,9 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         // package kept as a ZIP file gets it when it's installed again.
         if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
            !ExtensionCompatLayer.isCurrent(in: url) {
-            _ = try? ExtensionCompatLayer.apply(to: url)
+            await Task.detached(priority: .userInitiated) {
+                _ = try? ExtensionCompatLayer.apply(to: url)
+            }.value
         }
         do {
             let webExtension = try await WKWebExtension(resourceBaseURL: url)
@@ -397,41 +408,57 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     // MARK: - Error log
 
     /// What went wrong in a loaded extension, newest first: what its own
-    /// code ran into (kept by the compatibility layer) and what WebKit
-    /// noted. Nil when it isn't loaded, or was installed before the layer.
-    func errorLog(for id: UUID) async -> [ExtensionErrorEntry]? {
-        guard let context = contexts[id] else { return nil }
+    /// code ran into (kept by the compatibility layer) and what WebKit noted.
+    func errorLog(for id: UUID) async -> ExtensionErrorLog {
+        guard let context = contexts[id] else { return .unavailable }
         let fromWebKit = context.errors.enumerated().map { index, error in
             ExtensionErrorEntry(id: -1 - index, time: nil, place: "WebKit", message: error.localizedDescription)
         }
-        guard let rows = await runInErrorsPage(of: id, ExtensionCompatLayer.readScript) as? [[Any]] else {
-            return fromWebKit.isEmpty ? nil : fromWebKit
+        let value: Any?
+        switch await runInErrorsPage(of: id, ExtensionCompatLayer.readScript) {
+        case .missing: return fromWebKit.isEmpty ? .notRecorded : .entries(fromWebKit)
+        case .failed: return fromWebKit.isEmpty ? .unavailable : .entries(fromWebKit)
+        case .ran(let result): value = result
         }
+        let rows = value as? [[Any]] ?? []
         let logged = rows.enumerated().compactMap { index, row -> ExtensionErrorEntry? in
             guard row.count == 3, let message = row[2] as? String else { return nil }
             let time = (row[0] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
             return ExtensionErrorEntry(id: index, time: time, place: row[1] as? String ?? "", message: message)
         }
-        return logged + fromWebKit
+        return .entries(logged + fromWebKit)
     }
 
     func clearErrorLog(for id: UUID) async {
         _ = await runInErrorsPage(of: id, ExtensionCompatLayer.clearScript)
     }
 
+    private enum ErrorsPageRun {
+        /// The package has no errors page: installed before the layer.
+        case missing
+        /// It didn't load, or the script failed.
+        case failed
+        case ran(Any?)
+    }
+
     /// Runs [source] in the extension's own errors page, which shares its
     /// storage, in a web view that goes away afterwards.
-    private func runInErrorsPage(of id: UUID, _ source: String) async -> Any? {
+    private func runInErrorsPage(of id: UUID, _ source: String) async -> ErrorsPageRun {
         guard let context = contexts[id], let configuration = context.webViewConfiguration,
-              let item = store.item(id), let package = store.packageURL(of: item),
-              FileManager.default.fileExists(atPath: package.appendingPathComponent(ExtensionCompatLayer.errorsPage).path)
-        else { return nil }
+              let item = store.item(id), let package = store.packageURL(of: item)
+        else { return .failed }
+        guard FileManager.default.fileExists(atPath: package.appendingPathComponent(ExtensionCompatLayer.errorsPage).path)
+        else { return .missing }
         let webView = WKWebView(frame: .zero, configuration: configuration)
         let loader = ExtensionPageLoader()
         guard await loader.load(context.baseURL.appendingPathComponent(ExtensionCompatLayer.errorsPage), in: webView) else {
-            return nil
+            return .failed
         }
-        return try? await webView.callAsyncJavaScript(source, contentWorld: .page)
+        do {
+            return .ran(try await webView.callAsyncJavaScript(source, contentWorld: .page))
+        } catch {
+            return .failed
+        }
     }
 
     // MARK: - Installing
@@ -448,6 +475,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             let folder = staging.appendingPathComponent("package", isDirectory: true)
             do {
                 try FileManager.default.copyItem(at: root, to: folder)
+                guard !Self.hasLinks(in: folder) else { throw ExtensionArchive.Failure.unsafeName }
             } catch {
                 Self.discard(folder)
                 throw error
@@ -486,29 +514,18 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     private func draft(
         package original: URL, isFolder wasFolder: Bool, sourceURL: URL?, sourceName: String, storeID: String?
     ) async throws -> WebExtensionDraft {
-        // Unpacked, so the compatibility layer can go in before WebKit reads it.
-        var package = original
-        var isFolder = wasFolder
-        if !wasFolder {
-            let unpacked = original.deletingLastPathComponent().appendingPathComponent("package", isDirectory: true)
-            do {
-                try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
-                try ExtensionArchive.extract(Data(contentsOf: original), to: unpacked)
-                guard let root = Self.manifestFolder(in: unpacked) else { throw ExtensionPackage.Failure.notAnExtension }
-                try? FileManager.default.removeItem(at: original)
-                package = root
-                isFolder = true
-            } catch {
-                Self.discard(original)
-                throw error
-            }
-        }
+        // Unpacked, so the compatibility layer can go in before WebKit
+        // reads it. Away from the main thread: a large one takes a moment.
+        let package: URL
         do {
-            try ExtensionCompatLayer.apply(to: package)
+            package = try await Task.detached(priority: .userInitiated) {
+                try Self.unpack(original, isFolder: wasFolder)
+            }.value
         } catch {
-            Self.discard(package)
+            Self.discard(original)
             throw error
         }
+        let isFolder = true
         let webExtension: WKWebExtension
         do {
             webExtension = try await WKWebExtension(resourceBaseURL: package)
@@ -584,8 +601,37 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         Self.discard(draft.package)
     }
 
+    /// The package as a folder with the compatibility layer in it: an
+    /// archive is unpacked next to itself, then removed.
+    nonisolated private static func unpack(_ package: URL, isFolder: Bool) throws -> URL {
+        var folder = package
+        if !isFolder {
+            let unpacked = package.deletingLastPathComponent().appendingPathComponent("package", isDirectory: true)
+            try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
+            try ExtensionArchive.extract(Data(contentsOf: package), to: unpacked)
+            guard let root = manifestFolder(in: unpacked) else { throw ExtensionPackage.Failure.notAnExtension }
+            try? FileManager.default.removeItem(at: package)
+            folder = root
+        }
+        try ExtensionCompatLayer.apply(to: folder)
+        return folder
+    }
+
+    /// Whether anything under [folder] is a link, which could point WebKit
+    /// at files outside the package.
+    nonisolated private static func hasLinks(in folder: URL) -> Bool {
+        guard let walker = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey], options: []
+        ) else { return true }
+        for case let file as URL in walker
+        where (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            return true
+        }
+        return false
+    }
+
     /// The folder holding manifest.json: [folder] itself, or its only subfolder.
-    private static func manifestFolder(in folder: URL) -> URL? {
+    nonisolated private static func manifestFolder(in folder: URL) -> URL? {
         let manager = FileManager.default
         if manager.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { return folder }
         let children = (try? manager.contentsOfDirectory(

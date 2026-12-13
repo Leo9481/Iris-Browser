@@ -387,25 +387,31 @@ private struct WebExtensionErrorsSection: View {
     let scheme: ColorScheme
     let host: WebExtensionHost
 
-    @State private var entries: [ExtensionErrorEntry]?
-    @State private var read = false
+    @State private var log: ExtensionErrorLog?
 
     var body: some View {
         SettingsSection(title: "Errors", scheme: scheme) {
-            if read, entries == nil {
+            switch log {
+            case .notRecorded?:
                 WebExtensionLines(
                     lines: [],
                     empty: String(localized: "Install this extension again to record its errors here."),
                     scheme: scheme
                 )
-            } else {
+            case .unavailable?:
+                WebExtensionLines(
+                    lines: [],
+                    empty: String(localized: "Couldn\u{2019}t read the errors just now. Make sure the extension is on, then open this page again."),
+                    scheme: scheme
+                )
+            default:
                 WebExtensionLines(lines: lines, empty: String(localized: "No errors so far."), scheme: scheme)
             }
-            if let entries, !entries.isEmpty {
+            if case .entries(let entries)? = log, !entries.isEmpty {
                 Button {
                     Task {
                         await host.clearErrorLog(for: id)
-                        self.entries = await host.errorLog(for: id)
+                        log = await host.errorLog(for: id)
                     }
                 } label: {
                     Text("Clear errors")
@@ -416,13 +422,13 @@ private struct WebExtensionErrorsSection: View {
             }
         }
         .task(id: id) {
-            entries = await host.errorLog(for: id)
-            read = true
+            log = await host.errorLog(for: id)
         }
     }
 
     private var lines: [String] {
-        (entries ?? []).map { entry in
+        guard case .entries(let entries)? = log else { return [] }
+        return entries.map { entry in
             let time = entry.time?.formatted(date: .omitted, time: .standard)
             return ([time, entry.place].compactMap { $0 }.filter { !$0.isEmpty } + [entry.message]).joined(separator: " · ")
         }

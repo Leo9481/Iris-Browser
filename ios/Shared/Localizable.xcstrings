@@ -14752,6 +14752,52 @@
         }
       }
     },
+    "Couldn’t read the errors just now. Make sure the extension is on, then open this page again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Fehler konnten gerade nicht gelesen werden. Prüfe, ob die Erweiterung eingeschaltet ist, und öffne diese Seite dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se han podido leer los errores ahora. Comprueba que la extensión esté activada y vuelve a abrir esta página."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire les erreurs pour le moment. Vérifiez que l’extension est activée, puis rouvrez cette page."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere gli errori in questo momento. Assicurati che l’estensione sia attiva, poi riapri questa pagina."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler os erros agora. Verifique se a extensão está ativada e abra esta página novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас не удалось прочитать ошибки. Убедитесь, что расширение включено, и снова откройте эту страницу."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法读取错误。请确认此扩展已开启，然后重新打开此页面。"
+          }
+        }
+      }
+    },
     "Couldn’t write the backup.": {
       "localizations": {
         "de": {

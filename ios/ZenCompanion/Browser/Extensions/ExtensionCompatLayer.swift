@@ -3,9 +3,10 @@ import Foundation
 /// Z-Browser's compatibility layer for extensions written for Chrome or
 /// Firefox. Added to every package as it is installed: a script that runs
 /// before the extension's own code, in its background and in its pages.
-/// - Calls WebKit doesn't have (`runtime.onUpdateAvailable`, offscreen
-///   documents, the side panel, missing `webRequest` events) get harmless
-///   stand-ins instead of stopping the extension where it starts.
+/// - Calls WebKit doesn't have (`runtime.onUpdateAvailable`, missing
+///   `webRequest` events, and offscreen documents or the side panel for
+///   extensions that ask for them) get harmless stand-ins instead of
+///   stopping the extension where it starts.
 /// - `webRequest` listeners asking to block or change requests just watch
 ///   them: WebKit can't hold a request, and refusing the listener would stop
 ///   the code that set it up.
@@ -36,12 +37,13 @@ enum ExtensionCompatLayer {
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
-    /// leaving the package as it was, when its manifest isn't plain JSON.
+    /// leaving the package as it was, when its manifest isn't JSON, even
+    /// without the comments Chrome allows in it.
     @discardableResult
     static func apply(to folder: URL) throws -> Bool {
         let manifestURL = folder.appendingPathComponent("manifest.json")
         guard let data = try? Data(contentsOf: manifestURL),
-              var manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+              var manifest = jsonObject(data)
         else { return false }
         if var background = manifest["background"] as? [String: Any] {
             if var scripts = background["scripts"] as? [String], !scripts.contains(scriptName) {
@@ -74,6 +76,45 @@ enum ExtensionCompatLayer {
         try output.write(to: manifestURL)
         try addTag(toPagesIn: folder, popups: popups)
         return true
+    }
+
+    /// [data] read as a JSON object, with `//` and `/* */` comments allowed.
+    static func jsonObject(_ data: Data) -> [String: Any]? {
+        if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] { return object }
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(withoutComments(text).utf8))) as? [String: Any]
+    }
+
+    /// [json] without its comments; strings are left as they are.
+    static func withoutComments(_ json: String) -> String {
+        var output = ""
+        var characters = Array(json)[...]
+        var inString = false
+        while let character = characters.popFirst() {
+            if inString {
+                output.append(character)
+                if character == "\\", let next = characters.popFirst() {
+                    output.append(next)
+                } else if character == "\"" {
+                    inString = false
+                }
+            } else if character == "/", characters.first == "/" {
+                while let next = characters.first, next != "\n" { characters.removeFirst() }
+            } else if character == "/", characters.first == "*" {
+                characters.removeFirst()
+                while let next = characters.popFirst() {
+                    if next == "*", characters.first == "/" {
+                        characters.removeFirst()
+                        break
+                    }
+                }
+                output.append(" ")
+            } else {
+                if character == "\"" { inString = true }
+                output.append(character)
+            }
+        }
+        return output
     }
 
     /// The pages the extension opens as its button's popup.
@@ -184,6 +225,13 @@ enum ExtensionCompatLayer {
         ? "background"
         : (location.pathname.replace(/^\//, "") || "page");
       var KEEP = 50;
+      var manifest = {};
+      try {
+        var ownRuntime = (g.chrome && g.chrome.runtime) || (g.browser && g.browser.runtime);
+        manifest = (ownRuntime && ownRuntime.getManifest && ownRuntime.getManifest()) || {};
+      } catch (e) {}
+      var asked = [].concat(manifest.permissions || [], manifest.optional_permissions || []);
+      function asks(name) { return asked.indexOf(name) >= 0; }
 
       function report(message) {
         try {
@@ -219,10 +267,21 @@ enum ExtensionCompatLayer {
           var file = event.filename ? String(event.filename).split("/").pop() : "";
           report((event.message || "Error") + (file ? " (" + file + ":" + event.lineno + ")" : ""));
         });
+        // Kept only if nothing handles the promise within a second.
+        var pending = typeof Map === "function" ? new Map() : null;
         g.addEventListener("unhandledrejection", function (event) {
           var reason = event.reason;
           var text = reason && (reason.message || reason.name) ? (reason.name || "Error") + ": " + reason.message : String(reason);
-          report("Unhandled promise rejection: " + text);
+          var line = "Unhandled promise rejection: " + text;
+          var promise = event.promise;
+          if (!pending || !promise || typeof setTimeout !== "function") { report(line); return; }
+          pending.set(promise, line);
+          setTimeout(function () {
+            if (pending.has(promise)) { pending.delete(promise); report(line); }
+          }, 1000);
+        });
+        g.addEventListener("rejectionhandled", function (event) {
+          if (pending && event.promise) pending.delete(event.promise);
         });
       }
 
@@ -235,7 +294,17 @@ enum ExtensionCompatLayer {
           hasListeners: function () { return listeners.length > 0; }
         };
       }
-      function resolved(value) { return function () { return Promise.resolve(value); }; }
+      // Answers callers that pass a callback as well as those that await.
+      function later(callback, args) {
+        try { setTimeout(function () { callback.apply(null, args); }, 0); } catch (e) {}
+      }
+      function resolved(value) {
+        return function () {
+          var last = arguments[arguments.length - 1];
+          if (typeof last === "function") later(last, [value]);
+          return Promise.resolve(value);
+        };
+      }
       function fill(object, name, value) {
         try {
           if (object && object[name] === undefined) {
@@ -264,22 +333,28 @@ enum ExtensionCompatLayer {
         if (runtime) {
           ["onUpdateAvailable", "onRestartRequired", "onSuspend", "onSuspendCanceled", "onBrowserUpdateAvailable"]
             .forEach(function (name) { fill(runtime, name, event()); });
-          fill(runtime, "requestUpdateCheck", resolved(["no_update"]));
+          fill(runtime, "requestUpdateCheck", function () {
+            var last = arguments[arguments.length - 1];
+            if (typeof last === "function") later(last, ["no_update", {}]);
+            return Promise.resolve({ status: "no_update", version: "" });
+          });
         }
-        fill(api, "offscreen", {
+        // Only for extensions that ask for them, so one that checks
+        // whether they exist still takes its other way.
+        if (asks("offscreen")) fill(api, "offscreen", {
           Reason: {},
           createDocument: resolved(undefined),
           closeDocument: resolved(undefined),
           hasDocument: resolved(false)
         });
-        fill(api, "sidePanel", {
+        if (asks("sidePanel") || manifest.side_panel) fill(api, "sidePanel", {
           setOptions: resolved(undefined),
           getOptions: resolved({}),
           setPanelBehavior: resolved(undefined),
           getPanelBehavior: resolved({}),
           open: resolved(undefined)
         });
-        fill(api, "sidebarAction", {
+        if (manifest.sidebar_action) fill(api, "sidebarAction", {
           setPanel: resolved(undefined), getPanel: resolved(""), open: resolved(undefined),
           close: resolved(undefined), toggle: resolved(undefined), isOpen: resolved(false),
           setTitle: resolved(undefined), getTitle: resolved(""), setIcon: resolved(undefined)

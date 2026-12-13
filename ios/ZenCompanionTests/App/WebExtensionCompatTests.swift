@@ -24,9 +24,10 @@ final class WebExtensionCompatTests: XCTestCase {
             }
             let name = [UInt8](file.name.utf8)
             let offset = body.count
-            body += le32(0x0403_4B50) + le16(20) + le16(0) + le16(method) + le32(0) + le32(0)
+            let crc = Int(ExtensionArchive.crc32(file.data))
+            body += le32(0x0403_4B50) + le16(20) + le16(0) + le16(method) + le32(0) + le32(crc)
                 + le32(stored.count) + le32(raw.count) + le16(name.count) + le16(0) + name + stored
-            central += le32(0x0201_4B50) + le16(20) + le16(20) + le16(0) + le16(method) + le32(0) + le32(0)
+            central += le32(0x0201_4B50) + le16(20) + le16(20) + le16(0) + le16(method) + le32(0) + le32(crc)
                 + le32(stored.count) + le32(raw.count) + le16(name.count) + le16(0) + le16(0) + le16(0) + le16(0)
                 + le32(0) + le32(offset) + name
         }
@@ -139,12 +140,31 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertEqual(ExtensionCompatLayer.popupPaths(in: ["browser_action": ["default_popup": "/p.html?x=1"]]), ["p.html"])
     }
 
-    func testAManifestWithCommentsIsLeftAlone() throws {
+    func testAManifestWithCommentsGetsTheLayer() throws {
         let folder = try newFolder()
-        let text = "{\n  // a comment\n  \"name\": \"x\"\n}"
+        let text = "{\n  // a comment\n  \"name\": \"x // not a comment\", /* another */\n  \"version\": \"1\"\n}"
+        try Data(text.utf8).write(to: folder.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        let manifest = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("manifest.json"))) as? [String: Any]
+        )
+        XCTAssertEqual(manifest["name"] as? String, "x // not a comment")
+        XCTAssertEqual(manifest["version"] as? String, "1")
+    }
+
+    func testANotJSONManifestIsLeftAlone() throws {
+        let folder = try newFolder()
+        let text = "not json"
         try Data(text.utf8).write(to: folder.appendingPathComponent("manifest.json"))
         XCTAssertFalse(try ExtensionCompatLayer.apply(to: folder))
         XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("manifest.json"), encoding: .utf8), text)
+    }
+
+    func testADamagedFileIsRefused() throws {
+        var bytes = [UInt8](zip([("a.txt", Data("hello".utf8), false)]))
+        bytes[30 + 5] ^= 0xFF
+        let folder = try newFolder()
+        XCTAssertThrowsError(try ExtensionArchive.extract(Data(bytes), to: folder))
     }
 
     // MARK: - The script
@@ -153,7 +173,7 @@ final class WebExtensionCompatTests: XCTestCase {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
         var chrome = {
-          runtime: { id: "x" },
+          runtime: { id: "x", getManifest: function () { return { permissions: ["offscreen", "sidePanel"] }; } },
           webRequest: {
             onBeforeSendHeaders: {
               addListener: function (callback, filter, spec) {
@@ -175,6 +195,23 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("chrome.webRequest.onBeforeSendHeaders.spec.join()").toString(), "requestHeaders")
         XCTAssertEqual(context.evaluateScript("typeof chrome.offscreen.createDocument").toString(), "function")
         XCTAssertEqual(context.evaluateScript("typeof chrome.sidePanel.setOptions").toString(), "function")
+    }
+
+    func testStandInsAreOnlyForExtensionsThatAskForThem() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("var chrome = { runtime: { id: \"x\", getManifest: function () { return {}; } } };")
+        context.evaluateScript(ExtensionCompatLayer.script)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("typeof chrome.offscreen").toString(), "undefined")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.sidePanel").toString(), "undefined")
+        XCTAssertEqual(context.evaluateScript("typeof chrome.runtime.requestUpdateCheck").toString(), "function")
+    }
+
+    func testCommentsAreTakenOutsideStringsOnly() {
+        XCTAssertEqual(
+            ExtensionCompatLayer.withoutComments("{\"a\": \"/* x */ \\\" // y\" // z\n}"),
+            "{\"a\": \"/* x */ \\\" // y\" \n}"
+        )
     }
 
     func testFeaturesWebKitHasAreLeftAsTheyAre() throws {

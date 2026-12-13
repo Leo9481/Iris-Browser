@@ -21,6 +21,8 @@ enum ExtensionArchive {
     }
 
     static let maxUnpackedBytes = 256 * 1024 * 1024
+    /// The most one file may unpack to: its space is set aside before it's read.
+    static let maxEntryBytes = 64 * 1024 * 1024
     static let maxEntries = 20_000
 
     struct Entry: Equatable {
@@ -30,6 +32,7 @@ enum ExtensionArchive {
         let compressedSize: Int
         let size: Int
         let localOffset: Int
+        let crc: UInt32
     }
 
     /// Writes every file of [zip] under [folder], which must exist.
@@ -60,6 +63,7 @@ enum ExtensionArchive {
             guard offset + 46 <= bytes.count, read32(bytes, offset) == 0x0201_4B50 else { throw Failure.unreadable }
             let flags = read16(bytes, offset + 8)
             let method = read16(bytes, offset + 10)
+            let crc = read32(bytes, offset + 16)
             let compressed = read32(bytes, offset + 20)
             let size = read32(bytes, offset + 24)
             let nameLength = Int(read16(bytes, offset + 28))
@@ -75,11 +79,11 @@ enum ExtensionArchive {
             let isFolder = name.hasSuffix("/")
             guard let path = safePath(name) else { throw Failure.unsafeName }
             total += Int(size)
-            guard total <= maxUnpackedBytes else { throw Failure.tooLarge }
+            guard Int(size) <= maxEntryBytes, total <= maxUnpackedBytes else { throw Failure.tooLarge }
             if !path.isEmpty {
                 entries.append(Entry(
                     path: path, isFolder: isFolder, method: method,
-                    compressedSize: Int(compressed), size: Int(size), localOffset: Int(local)
+                    compressedSize: Int(compressed), size: Int(size), localOffset: Int(local), crc: crc
                 ))
             }
             offset += 46 + nameLength + extraLength + commentLength
@@ -95,7 +99,14 @@ enum ExtensionArchive {
         return parts.filter { $0 != "." }.joined(separator: "/")
     }
 
+    /// A file's contents, checked against the CRC-32 the archive lists.
     private static func contents(of entry: Entry, in bytes: [UInt8]) throws -> Data {
+        let data = try rawContents(of: entry, in: bytes)
+        guard crc32(data) == entry.crc else { throw Failure.unreadable }
+        return data
+    }
+
+    private static func rawContents(of entry: Entry, in bytes: [UInt8]) throws -> Data {
         let local = entry.localOffset
         guard local + 30 <= bytes.count, read32(bytes, local) == 0x0403_4B50 else { throw Failure.unreadable }
         let start = local + 30 + Int(read16(bytes, local + 26)) + Int(read16(bytes, local + 28))
@@ -121,6 +132,19 @@ enum ExtensionArchive {
         default:
             throw Failure.unreadable
         }
+    }
+
+    private static let crcTable: [UInt32] = (0..<256).map { index -> UInt32 in
+        var value = UInt32(index)
+        for _ in 0..<8 { value = value & 1 == 1 ? 0xEDB8_8320 ^ (value >> 1) : value >> 1 }
+        return value
+    }
+
+    /// The CRC-32 a ZIP archive lists for a file.
+    static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data { crc = crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
+        return crc ^ 0xFFFF_FFFF
     }
 
     /// Where the end-of-central-directory record starts.
