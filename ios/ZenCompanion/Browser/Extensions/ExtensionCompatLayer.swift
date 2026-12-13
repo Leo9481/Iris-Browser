@@ -49,7 +49,7 @@ enum ExtensionCompatLayer {
                 background["scripts"] = scripts
             }
             if let worker = background["service_worker"] as? String,
-               let path = ExtensionArchive.safePath(worker), isPlain(path),
+               let path = packagePath(worker), isPlain(path),
                (path as NSString).lastPathComponent != workerName {
                 let folderPath = (path as NSString).deletingLastPathComponent
                 let wrapper = folderPath.isEmpty ? workerName : folderPath + "/" + workerName
@@ -82,7 +82,7 @@ enum ExtensionCompatLayer {
         for key in ["action", "browser_action", "page_action"] {
             guard let action = manifest[key] as? [String: Any],
                   let popup = action["default_popup"] as? String,
-                  let path = ExtensionArchive.safePath(popup.components(separatedBy: CharacterSet(charactersIn: "?#"))[0]),
+                  let path = packagePath(popup.components(separatedBy: CharacterSet(charactersIn: "?#"))[0]),
                   !path.isEmpty
             else { continue }
             paths.insert(path)
@@ -126,6 +126,14 @@ enum ExtensionCompatLayer {
             }
         }
         return added + html
+    }
+
+    /// A path the manifest names, inside the package: manifests may write
+    /// it from the package's root (`/popup.html`).
+    static func packagePath(_ path: String) -> String? {
+        var trimmed = Substring(path)
+        while trimmed.hasPrefix("/") { trimmed = trimmed.dropFirst() }
+        return ExtensionArchive.safePath(String(trimmed))
     }
 
     /// A path that's safe inside a JavaScript string.
