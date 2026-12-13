@@ -391,6 +391,10 @@ private struct WebExtensionErrorsSection: View {
 
     var body: some View {
         SettingsSection(title: "Errors", scheme: scheme) {
+            let status = host.statusLines(for: id)
+            if !status.isEmpty {
+                WebExtensionLines(lines: status, empty: "", scheme: scheme)
+            }
             switch log {
             case .notRecorded?:
                 WebExtensionLines(

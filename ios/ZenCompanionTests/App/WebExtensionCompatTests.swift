@@ -355,6 +355,46 @@ final class WebExtensionCompatTests: XCTestCase {
         )
     }
 
+    func testSilentAnswersAndFailingListenersAreKept() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var kept = [];
+        var added = [];
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          onMessage: {
+            addListener: function (f) { added.push(f); },
+            removeListener: function (f) { added.splice(added.indexOf(f), 1); },
+            hasListener: function (f) { return added.indexOf(f) >= 0; }
+          },
+          sendMessage: function (id, message, callback) { callback(undefined); }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("""
+        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" }, function () {});
+        kept.push(__zbrowserLastError);
+        __zbrowserLastError = "";
+        chrome.runtime.sendMessage("x", { type: "CLIENT_INIT" }, function () {});
+        kept.push(__zbrowserLastError);
+        function listener() { throw new Error("broken"); }
+        chrome.runtime.onMessage.addListener(listener);
+        try { added[0]({ type: "PING" }); } catch (e) {}
+        kept.push(__zbrowserLastError);
+        var has = chrome.runtime.onMessage.hasListener(listener);
+        chrome.runtime.onMessage.removeListener(listener);
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(
+            context.evaluateScript("kept[0]").toString(),
+            "runtime.sendMessage (CLIENT_INIT): answered with nothing (no listener replied)"
+        )
+        XCTAssertEqual(context.evaluateScript("kept[1]").toString(), "", "said once per kind of message")
+        XCTAssertTrue(context.evaluateScript("kept[2]").toString().hasPrefix("runtime.onMessage (PING) listener threw: "))
+        XCTAssertTrue(context.evaluateScript("has && added.length === 0").toBool())
+    }
+
     func testCommentsAreTakenOutsideStringsOnly() {
         XCTAssertEqual(
             ExtensionCompatLayer.withoutComments("{\"a\": \"/* x */ \\\" // y\" // z\n}"),

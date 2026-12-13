@@ -581,8 +581,64 @@ enum ExtensionCompatLayer {
         } catch (e) {}
       }
 
+      // Labels already reported as answered with nothing, once each.
+      var silentlyAnswered = {};
+      // A listener that throws, or whose promise fails, is kept too:
+      // the extension's own message code often swallows it.
+      function wrapListenerEvent(owner, label) {
+        try {
+          var evt = owner && owner.onMessage;
+          if (!evt || typeof evt.addListener !== "function" || evt.addListener.__zbrowser) return;
+          var originals = typeof WeakMap === "function" ? new WeakMap() : null;
+          if (!originals) return;
+          var add = evt.addListener, remove = evt.removeListener, has = evt.hasListener;
+          var wrappedAdd = function (listener) {
+            if (typeof listener !== "function") return add.apply(this, arguments);
+            var wrapper = originals.get(listener);
+            if (!wrapper) {
+              wrapper = function (message) {
+                var kind = message && typeof message === "object" && typeof message.type === "string"
+                  ? " (" + message.type.slice(0, 60) + ")" : "";
+                var result;
+                try {
+                  result = listener.apply(this, arguments);
+                } catch (e) {
+                  report(label + kind + " listener threw: " + formatValue(e));
+                  throw e;
+                }
+                if (result && typeof result.then === "function") {
+                  try {
+                    result.then(null, function (err) {
+                      report(label + kind + " listener failed: " + formatValue(err));
+                    });
+                  } catch (e) {}
+                }
+                return result;
+              };
+              originals.set(listener, wrapper);
+            }
+            var args = Array.prototype.slice.call(arguments);
+            args[0] = wrapper;
+            return add.apply(this, args);
+          };
+          wrappedAdd.__zbrowser = true;
+          var wrappedRemove = function (listener) {
+            var wrapper = typeof listener === "function" && originals.get(listener);
+            return remove.apply(this, wrapper ? [wrapper] : arguments);
+          };
+          var wrappedHas = function (listener) {
+            var wrapper = typeof listener === "function" && originals.get(listener);
+            return has.apply(this, wrapper ? [wrapper] : arguments);
+          };
+          if (!defineOn(evt, "addListener", wrappedAdd)) return;
+          if (typeof remove === "function") defineOn(evt, "removeListener", wrappedRemove);
+          if (typeof has === "function") defineOn(evt, "hasListener", wrappedHas);
+        } catch (e) {}
+      }
+
       function wrapMessaging(runtime) {
         if (!runtime) return;
+        wrapListenerEvent(runtime, "runtime.onMessage");
         var wrapMethod = function (methodName, wrapperFactory) {
           var fn = runtime[methodName];
           if (typeof fn !== "function" || fn.__zbrowser) return;
@@ -611,18 +667,22 @@ enum ExtensionCompatLayer {
             var timer = typeof setTimeout === "function" ? setTimeout(function () {
               if (!settled) report(label + ": no answer after 10 seconds");
             }, 10000) : null;
-            var answered = function (reply) {
+            var answered = function (reply, lastError) {
               settled = true;
               if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
               var problem = errorReply(reply);
               if (problem) report(label + " was answered with an error: " + problem);
+              else if (reply === undefined && !lastError && !silentlyAnswered[label]) {
+                silentlyAnswered[label] = true;
+                report(label + ": answered with nothing (no listener replied)");
+              }
             };
             if (hasCallback) {
               var cb = args[lastIdx];
               args[lastIdx] = function (reply) {
                 try {
-                  answered(reply);
                   var err = selfRuntime && selfRuntime.lastError;
+                  answered(reply, err);
                   if (err && err.message) report(label + ": " + err.message);
                 } catch (e) {}
                 return cb.apply(this, arguments);

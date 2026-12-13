@@ -169,6 +169,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     private var loading: Set<UUID> = []
     /// Errors reported by `loadBackgroundContent`, keyed by extension id.
     private var backgroundLoadErrors: [UUID: String] = [:]
+    /// When `loadBackgroundContent` last finished without an error.
+    private var backgroundStarts: [UUID: Date] = [:]
     /// Notification tokens for `WKWebExtensionContext.errorsDidUpdateNotification`.
     private var errorObservers: [UUID: NSObjectProtocol] = [:]
     private var syncedRevision = -1
@@ -221,6 +223,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
                 NotificationCenter.default.removeObserver(observer)
             }
             backgroundLoadErrors[id] = nil
+            backgroundStarts[id] = nil
             try? controller.unload(context)
             contexts[id] = nil
             loadedStamps[id] = nil
@@ -317,6 +320,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             contexts[id] = context
             loadedStamps[id] = current.updatedAt
             backgroundLoadErrors[id] = nil
+            backgroundStarts[id] = nil
             state.loaded.insert(id)
             state.loadErrors[id] = nil
             state.actionRevision += 1
@@ -357,10 +361,12 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
                 guard let self, self.contexts[id] != nil else { return }
                 if let description {
                     self.backgroundLoadErrors[id] = description
-                    self.state.actionRevision += 1
+                    self.backgroundStarts[id] = nil
                 } else {
                     self.backgroundLoadErrors[id] = nil
+                    self.backgroundStarts[id] = Date()
                 }
+                self.state.actionRevision += 1
             }
         }
     }
@@ -492,6 +498,32 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     }
 
     // MARK: - Error log
+
+    /// Where a loaded extension stands, for its Errors section: whether its
+    /// package has the compatibility layer, and whether its background
+    /// started.
+    func statusLines(for id: UUID) -> [String] {
+        guard let context = contexts[id], let item = store.item(id),
+              let package = store.packageURL(of: item)
+        else { return [] }
+        var lines: [String] = []
+        if ExtensionCompatLayer.isCurrent(in: package) {
+            lines.append(String(localized: "Compatibility layer: added"))
+        } else {
+            lines.append(String(localized: "Compatibility layer: missing"))
+        }
+        if context.webExtension.hasBackgroundContent {
+            if let started = backgroundStarts[id] {
+                let time = started.formatted(date: .omitted, time: .standard)
+                lines.append(String(localized: "Background: started at \(time)"))
+            } else if backgroundLoadErrors[id] != nil {
+                lines.append(String(localized: "Background: didn\u{2019}t start"))
+            } else {
+                lines.append(String(localized: "Background: not started yet"))
+            }
+        }
+        return lines
+    }
 
     /// What went wrong in a loaded extension, newest first: what its own
     /// code ran into (kept by the compatibility layer) and what WebKit noted
