@@ -469,6 +469,27 @@ final class WebExtensionCompatTests: XCTestCase {
             .hasPrefix("first runtime.sendMessage (CLIENT_INIT)"))
     }
 
+    func testExtensionPagesKeepTheirAPIGlobals() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/_generated_background_page.html" };
+        var api = { runtime: { id: "x", getManifest: function () { return {}; },
+          onMessage: { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } } } };
+        this.chrome = api;
+        this.browser = api;
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("""
+        (function () { "use strict";
+          globalThis.browser = new Proxy(api, { get: function () { return undefined; } }); })();
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("browser === api && chrome === api && !!browser.runtime").toBool())
+        XCTAssertEqual(context.evaluateScript("__zbrowserLastError").toString(),
+                       "kept browser in place: the extension tried to replace it")
+    }
+
     func testTheBackgroundAnswersThePagesCheck() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""

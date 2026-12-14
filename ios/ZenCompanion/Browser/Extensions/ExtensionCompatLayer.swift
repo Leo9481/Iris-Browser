@@ -1188,6 +1188,38 @@ enum ExtensionCompatLayer {
       try { patch(g.chrome); } catch (e) {}
       try { if (g.browser !== g.chrome) patch(g.browser); } catch (e) {}
 
+      // Some extensions swap the `browser` and `chrome` globals for a locked
+      // Proxy once they hold their own reference (Proton Pass does). WebKit
+      // delivers messages and events through those globals, so after the
+      // swap nothing reaches the page. Extension pages keep the real ones.
+      if (isExtensionPage || isBackgroundPage) {
+        ["browser", "chrome"].forEach(function (name) {
+          try {
+            var real = g[name];
+            if (!real) return;
+            var tried = false, held = false;
+            try {
+              Object.defineProperty(g, name, {
+                configurable: true, enumerable: true,
+                get: function () { return real; },
+                set: function (value) {
+                  if (value === real || tried) return;
+                  tried = true;
+                  report("kept " + name + " in place: the extension tried to replace it");
+                }
+              });
+              held = g[name] === real;
+            } catch (e) {}
+            if (!held) {
+              try { Object.defineProperty(g, name, { writable: false }); } catch (e) {}
+              var d = Object.getOwnPropertyDescriptor(g, name);
+              held = !!d && d.writable === false && g[name] === real;
+            }
+            if (!held) report("couldn't keep " + name + " in place");
+          } catch (e) {}
+        });
+      }
+
       // Each page notes that the layer ran in it, and whether its messages
       // are watched, for the extension's page in Settings.
       try {
