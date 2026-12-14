@@ -35,6 +35,10 @@ enum WebExtensions {
     static func pageChanged(_ page: OpenPage) {
         if #available(iOS 18.4, *) { WebExtensionHost.running?.pageChanged(page) }
     }
+
+    static func pageLoaded(_ webView: WKWebView) {
+        if #available(iOS 18.4, *) { WebExtensionHost.running?.pageLoaded(webView) }
+    }
 }
 
 /// What the extension screens and the ☰ menu redraw from.
@@ -169,6 +173,9 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     private var loading: Set<UUID> = []
     /// Errors reported by `loadBackgroundContent`, keyed by extension id.
     private var backgroundLoadErrors: [UUID: String] = [:]
+    /// On the sites an extension's content scripts name, what a loaded
+    /// page had, for its error log. Newest last, at most ten.
+    private var siteVisits: [UUID: [(time: Date, message: String)]] = [:]
     /// When `loadBackgroundContent` last finished without an error.
     private var backgroundStarts: [UUID: Date] = [:]
     /// Notification tokens for `WKWebExtensionContext.errorsDidUpdateNotification`.
@@ -404,6 +411,78 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         configuration.webExtensionController = controller
     }
 
+    /// On a site an extension's content scripts name, notes in its log
+    /// whether the page was hooked up to the extensions, whether the
+    /// extension may reach it, and what the page itself saw.
+    func pageLoaded(_ webView: WKWebView) {
+        guard let url = webView.url, let host = url.host(),
+              url.scheme == "https" || url.scheme == "http" else { return }
+        let hooked = webView.configuration.webExtensionController === controller
+        let isPrivate = !webView.configuration.websiteDataStore.isPersistent
+        for (id, context) in contexts where Self.contentScripts(of: context.webExtension, name: host) {
+            let access = Self.describe(context.permissionStatus(for: url))
+            let content = context.hasInjectedContent(for: url)
+            let summary = "page loaded on \(host): extensions hooked up \(hooked ? "yes" : "no"), "
+                + "site access \(access), content for it \(content ? "yes" : "no"), private \(isPrivate ? "yes" : "no")"
+            Task { [weak self, weak webView] in
+                guard let webView else { return }
+                let seen: String
+                do {
+                    let value = try await webView.evaluateJavaScript(Self.pageProbe, in: nil, contentWorld: .page)
+                    seen = value as? String ?? "nothing"
+                } catch {
+                    seen = "couldn\u{2019}t look: \(error.localizedDescription)"
+                }
+                self?.noteVisit("\(summary); in the page: \(seen)", for: id)
+            }
+        }
+    }
+
+    private func noteVisit(_ message: String, for id: UUID) {
+        var visits = siteVisits[id] ?? []
+        visits.append((Date(), message))
+        siteVisits[id] = Array(visits.suffix(10))
+    }
+
+    /// Whether a content script of [webExtension] names [host] itself,
+    /// not through a wildcard.
+    private static func contentScripts(of webExtension: WKWebExtension, name host: String) -> Bool {
+        let entries = webExtension.manifest["content_scripts"] as? [[String: Any]] ?? []
+        return entries.contains { entry in
+            (entry["matches"] as? [String] ?? []).contains { pattern in
+                guard let range = pattern.range(of: "://") else { return false }
+                let rest = pattern[range.upperBound...]
+                return rest.prefix { $0 != "/" } == host
+            }
+        }
+    }
+
+    private static func describe(_ status: WKWebExtensionContext.PermissionStatus) -> String {
+        switch status {
+        case .deniedExplicitly: "denied"
+        case .deniedImplicitly: "denied implicitly"
+        case .requestedImplicitly: "requested implicitly"
+        case .unknown: "unknown"
+        case .requestedExplicitly: "requested"
+        case .grantedImplicitly: "granted implicitly"
+        case .grantedExplicitly: "granted"
+        @unknown default: "status \(status.rawValue)"
+        }
+    }
+
+    /// What the page's own world sees: the page-world script's mark (which
+    /// the content scripts take away once they run) and the extension API.
+    private static let pageProbe = """
+        (function () {
+          var mark = document.documentElement && document.documentElement.getAttribute("data-zbrowser-bridge");
+          var api = window.browser || window.chrome;
+          var runtime = api && api.runtime;
+          return "mark " + (mark || "none") + ", browser " + (api ? "yes" : "no")
+            + ", runtime " + (runtime ? "yes" : "no")
+            + ", sendMessage " + (runtime && runtime.sendMessage ? "visible" : "hidden");
+        })()
+        """
+
     func tab(for page: OpenPage) -> WebExtensionTab {
         if let tab = tabs[page.id] { return tab }
         let tab = WebExtensionTab(pageID: page.id, host: self)
@@ -531,6 +610,9 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     func errorLog(for id: UUID) async -> ExtensionErrorLog {
         guard let context = contexts[id] else { return .unavailable }
         var fromWebKit: [ExtensionErrorEntry] = []
+        for (index, visit) in (siteVisits[id] ?? []).reversed().enumerated() {
+            fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Z-Browser", message: visit.message))
+        }
         var seen = Set<String>()
         func addWebKit(_ place: String, _ message: String) {
             guard !message.isEmpty, seen.insert("\(place)|\(message)").inserted else { return }
@@ -581,6 +663,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
 
     func clearErrorLog(for id: UUID) async {
         backgroundLoadErrors[id] = nil
+        siteVisits[id] = nil
         _ = await runInErrorsPage(of: id, ExtensionCompatLayer.clearScript)
     }
 

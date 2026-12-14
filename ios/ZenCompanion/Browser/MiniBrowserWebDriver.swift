@@ -1071,6 +1071,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             self.finishRefresh()
             self.model?.updateCurrentURL(webView.url)
             if let model = self.model { model.host?.pageDidFinishLoading(model) }
+            WebExtensions.pageLoaded(webView)
             self.model?.checkRaindrop()
             self.model?.adoptPageTitle(webView.title ?? "")
             self.model?.recordVisit()
