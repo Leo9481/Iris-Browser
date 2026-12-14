@@ -42,10 +42,12 @@ enum ExtensionCompatLayer {
     // Added by Z-Browser: this extension reaches this site through its
     // content scripts, not through the page's runtime.sendMessage.
     (function () {
+      var found = false;
       ["browser", "chrome"].forEach(function (name) {
         try {
           var api = window[name];
           if (!api || typeof api !== "object" || !api.runtime) return;
+          found = true;
           try { delete window[name]; } catch (e) {}
           if (window[name] === undefined) return;
           try { Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true }); } catch (e) {}
@@ -60,6 +62,12 @@ enum ExtensionCompatLayer {
           try { if (proto && proto !== Object.prototype) Object.defineProperty(proto, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
         } catch (e) {}
       });
+      // For the content scripts' note in the extension's log.
+      try {
+        var left = (window.browser || window.chrome);
+        var state = !found ? "no page runtime" : (left && left.runtime && left.runtime.sendMessage ? "sendMessage still visible" : "sendMessage hidden");
+        document.documentElement.setAttribute("data-zbrowser-bridge", state);
+      } catch (e) {}
     })();
     """#
 
@@ -96,6 +104,28 @@ enum ExtensionCompatLayer {
         g.__zbrowserContentWatch = true;
         var api = g.browser || g.chrome;
         if (!api || !api.runtime || typeof api.runtime.sendMessage !== "function") return;
+        var note = function (text) {
+          try {
+            var sent = api.runtime.sendMessage({ __zbrowserNote: text });
+            if (sent && typeof sent.catch === "function") sent.catch(function () {});
+          } catch (e) {}
+        };
+        // On the named sites the extension's content scripts are made for,
+        // notes that they ran, and what the page-world script found.
+        try {
+          var named = false;
+          ((api.runtime.getManifest() || {}).content_scripts || []).forEach(function (entry) {
+            (entry.matches || []).forEach(function (pattern) {
+              var m = /^[a-z*]+:\/\/([^\/*]+)\//.exec(String(pattern));
+              if (m && m[1] === location.host) named = true;
+            });
+          });
+          if (named) {
+            var mark = document.documentElement && document.documentElement.getAttribute("data-zbrowser-bridge");
+            if (mark) document.documentElement.removeAttribute("data-zbrowser-bridge");
+            note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
+          }
+        } catch (e) {}
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
@@ -104,8 +134,7 @@ enum ExtensionCompatLayer {
             if (count >= 6 || posted[data.type]) return;
             posted[data.type] = true;
             count++;
-            var sent = api.runtime.sendMessage({ __zbrowserNote: "posted on " + location.host + ": " + data.type.slice(0, 60) });
-            if (sent && typeof sent.catch === "function") sent.catch(function () {});
+            note("posted on " + location.host + ": " + data.type.slice(0, 60));
           } catch (e) {}
         });
       } catch (e) {}
