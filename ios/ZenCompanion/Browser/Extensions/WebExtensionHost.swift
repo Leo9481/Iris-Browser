@@ -181,8 +181,6 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     /// Notification tokens for `WKWebExtensionContext.errorsDidUpdateNotification`.
     private var errorObservers: [UUID: NSObjectProtocol] = [:]
     private var syncedRevision = -1
-    /// True while a tab an extension asked for is being opened.
-    private var openingForExtension = false
     private var tabs: [String: WebExtensionTab] = [:]
     private lazy var normalWindow = WebExtensionWindow(isPrivate: false, host: self)
     private lazy var privateWindow = WebExtensionWindow(isPrivate: true, host: self)
@@ -508,8 +506,10 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     }
 
     func pageOpened(_ page: OpenPage) {
-        // A tab an extension asked for is handed to WebKit by the delegate.
-        guard !contexts.isEmpty, !openingForExtension else { return }
+        // Every tab, an extension's own too: WebKit finds the tab of a
+        // content script's message only among the tabs it was told opened.
+        // Before the page loads, so its first messages have a tab already.
+        guard !contexts.isEmpty else { return }
         controller.didOpenTab(tab(for: page))
     }
 
@@ -969,9 +969,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             completionHandler(nil, CocoaError(.userCancelled))
             return
         }
-        openingForExtension = true
         let page = pages.open(url: configuration.url)
-        openingForExtension = false
         completionHandler(tab(for: page), nil)
     }
 
