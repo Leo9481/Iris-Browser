@@ -823,12 +823,32 @@ enum ExtensionCompatLayer {
         if (isBackgroundPage) {
           // Answers the pages' check once its scripts have all run.
           try {
+            var loadedYet = false;
             var loaded = new Promise(function (resolve) {
-              if (typeof document === "undefined" || document.readyState === "complete") { resolve(true); return; }
-              g.addEventListener("load", function () { resolve(true); }, { once: true });
+              if (typeof document === "undefined" || document.readyState === "complete") { loadedYet = true; resolve(true); return; }
+              g.addEventListener("load", function () { loadedYet = true; resolve(true); }, { once: true });
             });
-            runtime.onMessage.addListener(function (message) {
-              if (message && typeof message === "object" && message.__zbrowserPing === true) return loaded;
+            // Notes what reaches the background, once per kind, so the log
+            // shows whether pages' messages arrive at all.
+            var pingNoted = false, arrived = {}, arrivedCount = 0;
+            runtime.onMessage.addListener(function (message, sender) {
+              if (message && typeof message === "object" && message.__zbrowserPing === true) {
+                if (!pingNoted) {
+                  pingNoted = true;
+                  report("background got the pages' check" + (loadedYet ? "" : ", answering once its scripts have loaded"));
+                }
+                return loaded;
+              }
+              try {
+                var kind = message && typeof message === "object" && typeof message.type === "string"
+                  ? message.type.slice(0, 60) : typeof message;
+                if (!arrived[kind] && arrivedCount < 12) {
+                  arrived[kind] = true;
+                  arrivedCount++;
+                  var from = String((sender && sender.url) || "?").replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 80);
+                  report("background got " + kind + " from " + from);
+                }
+              } catch (e) {}
               return undefined;
             });
           } catch (e) {}
@@ -973,6 +993,9 @@ enum ExtensionCompatLayer {
               try { var evt = space[member]; if (evt && typeof evt === "object") kept.push(evt); } catch (e) {}
             }
             if (space.local && typeof space.local === "object") kept.push(space.local);
+            ["onMessage", "onConnect", "onMessageExternal", "onConnectExternal", "onInstalled", "onStartup"].forEach(function (name) {
+              try { var evt = space[name]; if (evt && typeof evt === "object") kept.push(evt); } catch (e) {}
+            });
           } catch (e) {}
         });
         g.__zbrowserKept = kept;
@@ -1176,7 +1199,9 @@ enum ExtensionCompatLayer {
           }));
           report("page " + (typeof location !== "undefined" ? location.protocol : "?")
             + (isBackgroundPage ? " (background)" : isExtensionPage ? " (extension page)" : " (other)")
-            + ", same API object: " + (g.browser === g.chrome ? "yes" : "no"));
+            + ", same API object: " + (g.browser === g.chrome ? "yes" : "no")
+            + (isBackgroundPage ? ", message watch " + (api && api.runtime && api.runtime.onMessage
+              && api.runtime.onMessage.addListener && api.runtime.onMessage.addListener.__zbrowser ? "on" : "off") : ""));
           // Says if the page later reads a runtime without the layer's
           // message watch, which would hide its messages from this log.
           if (typeof setTimeout === "function") {
