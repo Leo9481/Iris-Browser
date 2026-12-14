@@ -772,7 +772,7 @@ enum ExtensionCompatLayer {
       // and WebKit then answers its first message with nothing, which
       // extensions take as broken. Extension pages hold their messages
       // until the background answers a check.
-      var backgroundReady = false, waitingForBackground = null;
+      var backgroundReady = false, waitingForBackground = null, firstSendNoted = false;
       function waitForBackground(orig, self) {
         if (waitingForBackground) return waitingForBackground;
         var started = Date.now(), tries = 0;
@@ -910,6 +910,11 @@ enum ExtensionCompatLayer {
             return result;
           };
           return function () {
+            if (!firstSendNoted && where !== "zbrowser-errors.html") {
+              firstSendNoted = true;
+              report("first runtime.sendMessage" + messageKind(Array.prototype.slice.call(arguments))
+                + (isExtensionPage && !isBackgroundPage && !backgroundReady ? ", held until the background answers" : ", sent straight away"));
+            }
             if (!isExtensionPage || isBackgroundPage || backgroundReady) return watched.apply(this, arguments);
             var self = this, args = arguments;
             var wait = waitForBackground(orig, self);
@@ -1142,6 +1147,9 @@ enum ExtensionCompatLayer {
           localStorage.setItem("zbrowser-seen:" + where, JSON.stringify({
             time: Date.now(), watched: !!(send && send.__zbrowser)
           }));
+          report("page " + (typeof location !== "undefined" ? location.protocol : "?")
+            + (isBackgroundPage ? " (background)" : isExtensionPage ? " (extension page)" : " (other)")
+            + ", same API object: " + (g.browser === g.chrome ? "yes" : "no"));
         }
       } catch (e) {}
     })();
