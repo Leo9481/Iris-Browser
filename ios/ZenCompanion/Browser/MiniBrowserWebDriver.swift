@@ -191,6 +191,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: PageMedia.handlerName
         )
         PageMedia.addScript(to: configuration.userContentController)
+        // The cookie banner script for frames from another origin, which ask
+        // for it (see `ConsentFrames`).
+        configuration.userContentController.add(
+            ConsentFrames.Handler(),
+            contentWorld: ConsentFrames.world,
+            name: ConsentFrames.handlerName
+        )
         // Where a player loads from, on a site that skips the VPN.
         configuration.userContentController.add(
             VPNSkipHosts.Handler(model: model),
