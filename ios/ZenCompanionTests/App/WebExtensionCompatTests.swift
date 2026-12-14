@@ -442,6 +442,33 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertTrue(context.evaluateScript("__zbrowserLastError").toString().hasPrefix("runtime.sendMessage: waited "))
     }
 
+    func testPagesThatGetAFreshRuntimeAreStillWatched() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/popup.html" };
+        var sent = 0;
+        var runtimeMethods = {
+          getManifest: function () { return {}; },
+          sendMessage: function () { sent++; return Promise.resolve("ok"); }
+        };
+        var api = {};
+        Object.defineProperty(api, "runtime", { enumerable: true, get: function () {
+          var runtime = Object.create(runtimeMethods);
+          runtime.id = "x";
+          runtime.onMessage = { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } };
+          return runtime;
+        } });
+        var chrome = api, browser = api;
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        XCTAssertEqual(context.evaluateScript("!!chrome.runtime.sendMessage.__zbrowser").toBool(), true)
+        context.evaluateScript("chrome.runtime.sendMessage('x', { type: 'CLIENT_INIT' });")
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("__zbrowserLastError").toString()
+            .hasPrefix("first runtime.sendMessage (CLIENT_INIT)"))
+    }
+
     func testTheBackgroundAnswersThePagesCheck() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""

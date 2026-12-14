@@ -838,7 +838,9 @@ enum ExtensionCompatLayer {
           if (typeof fn !== "function" || fn.__zbrowser) return;
           var wrapped = wrapperFactory(fn);
           wrapped.__zbrowser = true;
-          if (defineOn(runtime, methodName, wrapped)) return;
+          defineOn(runtime, methodName, wrapped);
+          // Also on the prototype: WebKit can hand out a fresh runtime
+          // object later, without what was added to this one.
           try {
             var proto = Object.getPrototypeOf(runtime);
             if (proto && proto !== Object.prototype && typeof proto[methodName] === "function" && !proto[methodName].__zbrowser) {
@@ -951,12 +953,37 @@ enum ExtensionCompatLayer {
       }
 
       var patched = typeof WeakSet === "function" ? new WeakSet() : null;
+      // WebKit may drop an API object nothing holds and make a new one,
+      // without the layer's changes, the next time a page reads it. The
+      // layer holds every object it touches so pages keep getting them.
+      var kept = [];
+      function keep(api) {
+        var names = ["runtime", "extension", "storage", "tabs", "windows", "i18n", "scripting", "permissions",
+          "action", "browserAction", "pageAction", "alarms", "cookies", "commands", "contextMenus", "menus",
+          "notifications", "webNavigation", "webRequest", "declarativeNetRequest", "devtools", "sidePanel", "offscreen"];
+        try { for (var key in api) if (names.indexOf(key) < 0) names.push(key); } catch (e) {}
+        kept.push(api);
+        names.forEach(function (name) {
+          try {
+            var space = api[name];
+            if (!space || (typeof space !== "object" && typeof space !== "function")) return;
+            kept.push(space);
+            for (var member in space) {
+              if (!/^on[A-Z]/.test(member)) continue;
+              try { var evt = space[member]; if (evt && typeof evt === "object") kept.push(evt); } catch (e) {}
+            }
+            if (space.local && typeof space.local === "object") kept.push(space.local);
+          } catch (e) {}
+        });
+        g.__zbrowserKept = kept;
+      }
       function patch(api) {
         if (!api || typeof api !== "object") return;
         if (patched) {
           if (patched.has(api)) return;
           patched.add(api);
         }
+        try { keep(api); } catch (e) {}
         var runtime = api.runtime;
         if (runtime) {
           ["onUpdateAvailable", "onRestartRequired", "onSuspend", "onSuspendCanceled", "onBrowserUpdateAvailable", "onUserScriptMessage", "onUserScriptConnect"]
@@ -1150,6 +1177,19 @@ enum ExtensionCompatLayer {
           report("page " + (typeof location !== "undefined" ? location.protocol : "?")
             + (isBackgroundPage ? " (background)" : isExtensionPage ? " (extension page)" : " (other)")
             + ", same API object: " + (g.browser === g.chrome ? "yes" : "no"));
+          // Says if the page later reads a runtime without the layer's
+          // message watch, which would hide its messages from this log.
+          if (typeof setTimeout === "function") {
+            var firstRuntime = api && api.runtime;
+            setTimeout(function () {
+              try {
+                var now = api && api.runtime;
+                var fn = now && now.sendMessage;
+                if (fn && !fn.__zbrowser) report("runtime.sendMessage lost the layer's watch after 3 seconds");
+                else if (now && now !== firstRuntime) report("the page got a new runtime object, still watched");
+              } catch (e) {}
+            }, 3000);
+          }
         }
       } catch (e) {}
     })();
