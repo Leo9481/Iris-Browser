@@ -42,33 +42,52 @@ enum ExtensionCompatLayer {
     // Added by Z-Browser: this extension reaches this site through its
     // content scripts, not through the page's runtime.sendMessage.
     (function () {
-      var found = false;
-      ["browser", "chrome"].forEach(function (name) {
+      var found = false, returns = 0, shown = "";
+      // Hides [name]'s runtime.sendMessage from the page; true when it was
+      // there to hide. WebKit can put the API back after the page starts.
+      function hide(name) {
         try {
           var api = window[name];
-          if (!api || typeof api !== "object" || !api.runtime) return;
+          if (!api || (typeof api !== "object" && typeof api !== "function") || !api.runtime || !api.runtime.sendMessage) return false;
           found = true;
+          try { Object.defineProperty(window, name, { get: function () { return undefined; }, set: function () {}, configurable: false }); } catch (e) {}
+          if (window[name] === undefined) return true;
           try { delete window[name]; } catch (e) {}
-          if (window[name] === undefined) return;
+          if (window[name] === undefined) return true;
           try { Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true }); } catch (e) {}
-          if (window[name] === undefined) return;
+          if (window[name] === undefined) return true;
           try { window[name] = undefined; } catch (e) {}
-          if (window[name] === undefined) return;
-          // A global that can't be changed: hide the method itself.
+          if (window[name] === undefined) return true;
+          // A global that can't be changed: hide the method itself, on the
+          // prototype too, since the global can hand out a new object.
           var runtime = api.runtime;
-          try { Object.defineProperty(runtime, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
-          if (runtime.sendMessage === undefined) return;
           var proto = Object.getPrototypeOf(runtime);
           try { if (proto && proto !== Object.prototype) Object.defineProperty(proto, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
+          try { Object.defineProperty(runtime, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
+          return true;
+        } catch (e) { return false; }
+      }
+      // For the content scripts' note and Z-Browser's own, in the
+      // extension's log.
+      function mark() {
+        try {
+          var left = (window.browser || window.chrome);
+          var state = !found ? "no page runtime" : (left && left.runtime && left.runtime.sendMessage ? "sendMessage still visible" : "sendMessage hidden");
+          if (returns) state += ", put back " + returns + (returns === 1 ? " time" : " times");
+          if (state === shown) return;
+          shown = state;
+          document.documentElement.setAttribute("data-zbrowser-bridge", state);
+          document.documentElement.setAttribute("data-zbrowser-page", state);
         } catch (e) {}
-      });
-      // For the content scripts' note in the extension's log.
-      try {
-        var left = (window.browser || window.chrome);
-        var state = !found ? "no page runtime" : (left && left.runtime && left.runtime.sendMessage ? "sendMessage still visible" : "sendMessage hidden");
-        document.documentElement.setAttribute("data-zbrowser-bridge", state);
-        document.documentElement.setAttribute("data-zbrowser-page", state);
-      } catch (e) {}
+      }
+      function sweep(later) {
+        ["browser", "chrome"].forEach(function (name) { if (hide(name) && later) returns++; });
+        mark();
+      }
+      sweep(false);
+      try { setInterval(function () { sweep(true); }, 250); } catch (e) {}
+      try { document.addEventListener("DOMContentLoaded", function () { sweep(true); }); } catch (e) {}
+      try { window.addEventListener("load", function () { sweep(true); }); } catch (e) {}
     })();
     """#
 
