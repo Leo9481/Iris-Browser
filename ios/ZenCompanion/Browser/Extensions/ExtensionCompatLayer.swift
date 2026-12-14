@@ -32,6 +32,44 @@ enum ExtensionCompatLayer {
     html, body { min-width: 0 !important; max-width: 100vw !important; }
     body { overflow-x: hidden; }
     """
+    /// Runs in the page's own world on the sites an extension's content
+    /// scripts are made for, when the extension can't be messaged from web
+    /// pages (no `externally_connectable`). WebKit still offers those pages
+    /// a `runtime.sendMessage`, and sites that see it (Proton's, taking it
+    /// for Safari's) never use the content scripts' route.
+    static let pageBridgeName = "zbrowser-page.js"
+    static let pageBridge = #"""
+    // Added by Z-Browser: this extension reaches this site through its
+    // content scripts, not through the page's runtime.sendMessage.
+    (function () {
+      ["browser", "chrome"].forEach(function (name) {
+        try {
+          var api = window[name];
+          if (!api || typeof api !== "object" || !api.runtime) return;
+          try { delete window[name]; } catch (e) {}
+          if (window[name] === undefined) return;
+          try { Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true }); } catch (e) {}
+          if (window[name] === undefined) return;
+          try { window[name] = undefined; } catch (e) {}
+          if (window[name] === undefined) return;
+          // A global that can't be changed: hide the method itself.
+          var runtime = api.runtime;
+          try { Object.defineProperty(runtime, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
+          if (runtime.sendMessage === undefined) return;
+          var proto = Object.getPrototypeOf(runtime);
+          try { if (proto && proto !== Object.prototype) Object.defineProperty(proto, "sendMessage", { value: undefined, configurable: true, writable: true }); } catch (e) {}
+        } catch (e) {}
+      });
+    })();
+    """#
+
+    /// A match pattern for named sites, not every site (`https://a.example/*`).
+    static func isSpecificSite(_ pattern: String) -> Bool {
+        guard let scheme = pattern.range(of: "://") else { return false }
+        let host = pattern[scheme.upperBound...].split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        return !host.isEmpty && !host.contains("*")
+    }
+
     /// Runs first in an extension's content scripts: what Safari lacks that
     /// they call freely in Chrome and Firefox.
     static let contentScriptName = "zbrowser-content.js"
@@ -80,6 +118,7 @@ enum ExtensionCompatLayer {
         return data == Data(script.utf8)
             && FileManager.default.fileExists(atPath: folder.appendingPathComponent(popupStyleName).path)
             && (try? Data(contentsOf: folder.appendingPathComponent(contentScriptName))) == Data(contentScript.utf8)
+            && (try? Data(contentsOf: folder.appendingPathComponent(pageBridgeName))) == Data(pageBridge.utf8)
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
@@ -145,10 +184,23 @@ enum ExtensionCompatLayer {
                 js.insert(contentScriptName, at: 0)
                 entries[index]["js"] = js
             }
+            let sites = Set(entries.flatMap { entry -> [String] in
+                guard (entry["world"] as? String)?.uppercased() != "MAIN",
+                      entry["js"] != nil, let matches = entry["matches"] as? [String] else { return [] }
+                return matches.filter(isSpecificSite)
+            })
+            let bridged = entries.contains { ($0["js"] as? [String])?.contains(pageBridgeName) == true }
+            if manifest["externally_connectable"] == nil, !sites.isEmpty, !bridged {
+                entries.append([
+                    "matches": sites.sorted(), "js": [pageBridgeName],
+                    "run_at": "document_start", "world": "MAIN"
+                ])
+            }
             manifest["content_scripts"] = entries
         }
         try Data(script.utf8).write(to: folder.appendingPathComponent(scriptName))
         try Data(contentScript.utf8).write(to: folder.appendingPathComponent(contentScriptName))
+        try Data(pageBridge.utf8).write(to: folder.appendingPathComponent(pageBridgeName))
         try Data(popupStyle.utf8).write(to: folder.appendingPathComponent(popupStyleName))
         let popups = popupPaths(in: manifest)
         let page = "<!DOCTYPE html><html><head>\(tag)\(viewport)</head><body></body></html>\n"

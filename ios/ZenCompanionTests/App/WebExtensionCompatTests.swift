@@ -204,6 +204,34 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(context.evaluateScript("left").toInt32(), 0)
     }
 
+    func testSitesAnExtensionBridgesDontSeeAPageRuntime() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"content_scripts":[{"matches":["https://*/*"],"js":["all.js"]},{"matches":["https://account.example.com/*","https://pass.example.com/*"],"js":["external.js"]},{"matches":["https://*/*"],"js":["w.js"],"world":"MAIN"}]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        let entries = try XCTUnwrap(try manifest(in: folder)["content_scripts"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 4, "added once")
+        let bridge = try XCTUnwrap(entries.last)
+        XCTAssertEqual(bridge["js"] as? [String], [ExtensionCompatLayer.pageBridgeName])
+        XCTAssertEqual(bridge["matches"] as? [String], ["https://account.example.com/*", "https://pass.example.com/*"])
+        XCTAssertEqual(bridge["world"] as? String, "MAIN")
+        XCTAssertEqual(bridge["run_at"] as? String, "document_start")
+        XCTAssertTrue(ExtensionCompatLayer.isCurrent(in: folder))
+
+        let connectable = try newFolder()
+        try Data(#"{"manifest_version":3,"externally_connectable":{"matches":["https://account.example.com/*"]},"content_scripts":[{"matches":["https://account.example.com/*"],"js":["external.js"]}]}"#.utf8)
+            .write(to: connectable.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: connectable))
+        XCTAssertEqual((try manifest(in: connectable)["content_scripts"] as? [[String: Any]])?.count, 1)
+
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("var window = this; this.browser = { runtime: { sendMessage: function () {} } }; this.chrome = this.browser;")
+        context.evaluateScript(ExtensionCompatLayer.pageBridge)
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("(window.browser ?? window.chrome)?.runtime?.sendMessage === undefined").toBool())
+    }
+
     func testInjectedFilesGetTheStandInsFirst() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
