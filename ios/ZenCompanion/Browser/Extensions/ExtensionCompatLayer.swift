@@ -50,6 +50,27 @@ enum ExtensionCompatLayer {
       if (typeof g.cancelIdleCallback !== "function") {
         g.cancelIdleCallback = function (id) { clearTimeout(id); };
       }
+      // Notes in the extension's log the first few kinds of message a
+      // page and its content scripts post to each other, which shows
+      // whether a website's link to the extension gets an answer.
+      try {
+        if (g.__zbrowserContentWatch || typeof window === "undefined" || window.top !== window) return;
+        g.__zbrowserContentWatch = true;
+        var api = g.browser || g.chrome;
+        if (!api || !api.runtime || typeof api.runtime.sendMessage !== "function") return;
+        var posted = {}, count = 0;
+        window.addEventListener("message", function (event) {
+          try {
+            var data = event.data;
+            if (event.origin !== location.origin || !data || typeof data !== "object" || typeof data.type !== "string") return;
+            if (count >= 6 || posted[data.type]) return;
+            posted[data.type] = true;
+            count++;
+            var sent = api.runtime.sendMessage({ __zbrowserNote: "posted on " + location.host + ": " + data.type.slice(0, 60) });
+            if (sent && typeof sent.catch === "function") sent.catch(function () {});
+          } catch (e) {}
+        });
+      } catch (e) {}
     })();
     """#
 
@@ -769,7 +790,8 @@ enum ExtensionCompatLayer {
             var wrapper = originals.get(listener);
             if (!wrapper) {
               wrapper = function (message) {
-                if (message && typeof message === "object" && message.__zbrowserPing === true) {
+                if (message && typeof message === "object"
+                    && (message.__zbrowserPing === true || typeof message.__zbrowserNote === "string")) {
                   try { return listener.apply(this, arguments); } catch (e) { return undefined; }
                 }
                 var kind = message && typeof message === "object" && typeof message.type === "string"
@@ -874,7 +896,7 @@ enum ExtensionCompatLayer {
             });
             // Notes what reaches the background, once per kind, so the log
             // shows whether pages' messages arrive at all.
-            var pingNoted = false, arrived = {}, arrivedCount = 0;
+            var pingNoted = false, arrived = {}, arrivedCount = 0, notesCount = 0;
             runtime.onMessage.addListener(function (message, sender) {
               if (message && typeof message === "object" && message.__zbrowserPing === true) {
                 if (!pingNoted) {
@@ -882,6 +904,14 @@ enum ExtensionCompatLayer {
                   report("background got the pages' check" + (loadedYet ? "" : ", answering once its scripts have loaded"));
                 }
                 return loaded;
+              }
+              if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
+                if (!arrived["note:" + message.__zbrowserNote] && notesCount < 40) {
+                  arrived["note:" + message.__zbrowserNote] = true;
+                  notesCount++;
+                  report("content script: " + message.__zbrowserNote.slice(0, 200));
+                }
+                return undefined;
               }
               try {
                 var kind = message && typeof message === "object" && typeof message.type === "string"
