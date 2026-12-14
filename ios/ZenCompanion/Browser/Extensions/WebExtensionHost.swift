@@ -474,10 +474,14 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     /// the content scripts take away once they run) and the extension API.
     private static let pageProbe = """
         (function () {
-          var mark = document.documentElement && document.documentElement.getAttribute("data-zbrowser-bridge");
+          var root = document.documentElement;
+          var page = root && root.getAttribute("data-zbrowser-page");
+          var content = root && root.getAttribute("data-zbrowser-content");
           var api = window.browser || window.chrome;
           var runtime = api && api.runtime;
-          return "mark " + (mark || "none") + ", browser " + (api ? "yes" : "no")
+          return "page-world script " + (page ? "ran (" + page + ")" : "didn’t run")
+            + ", content scripts " + (content ? "ran" : "didn’t run")
+            + ", browser " + (api ? "yes" : "no")
             + ", runtime " + (runtime ? "yes" : "no")
             + ", sendMessage " + (runtime && runtime.sendMessage ? "visible" : "hidden");
         })()

@@ -67,6 +67,7 @@ enum ExtensionCompatLayer {
         var left = (window.browser || window.chrome);
         var state = !found ? "no page runtime" : (left && left.runtime && left.runtime.sendMessage ? "sendMessage still visible" : "sendMessage hidden");
         document.documentElement.setAttribute("data-zbrowser-bridge", state);
+        document.documentElement.setAttribute("data-zbrowser-page", state);
       } catch (e) {}
     })();
     """#
@@ -77,6 +78,27 @@ enum ExtensionCompatLayer {
         let host = pattern[scheme.upperBound...].split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         return !host.isEmpty && !host.contains("*")
     }
+
+    /// Runs first in what an extension injects into a page's own world:
+    /// the idle-callback stand-ins Safari's pages lack.
+    static let pageIdleName = "zbrowser-idle.js"
+    static let pageIdle = #"""
+    // Added by Z-Browser: stand-ins for what Safari lacks.
+    (function () {
+      var g = typeof globalThis !== "undefined" ? globalThis : self;
+      if (typeof g.requestIdleCallback !== "function") {
+        g.requestIdleCallback = function (callback) {
+          var start = Date.now();
+          return setTimeout(function () {
+            callback({ didTimeout: false, timeRemaining: function () { return Math.max(0, 50 - (Date.now() - start)); } });
+          }, 1);
+        };
+      }
+      if (typeof g.cancelIdleCallback !== "function") {
+        g.cancelIdleCallback = function (id) { clearTimeout(id); };
+      }
+    })();
+    """#
 
     /// Runs first in an extension's content scripts: what Safari lacks that
     /// they call freely in Chrome and Firefox.
@@ -121,6 +143,7 @@ enum ExtensionCompatLayer {
             });
           });
           if (named) {
+            try { document.documentElement.setAttribute("data-zbrowser-content", "ran"); } catch (e) {}
             var mark = document.documentElement && document.documentElement.getAttribute("data-zbrowser-bridge");
             if (mark) document.documentElement.removeAttribute("data-zbrowser-bridge");
             note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
@@ -148,6 +171,7 @@ enum ExtensionCompatLayer {
             && FileManager.default.fileExists(atPath: folder.appendingPathComponent(popupStyleName).path)
             && (try? Data(contentsOf: folder.appendingPathComponent(contentScriptName))) == Data(contentScript.utf8)
             && (try? Data(contentsOf: folder.appendingPathComponent(pageBridgeName))) == Data(pageBridge.utf8)
+            && (try? Data(contentsOf: folder.appendingPathComponent(pageIdleName))) == Data(pageIdle.utf8)
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
@@ -230,6 +254,7 @@ enum ExtensionCompatLayer {
         try Data(script.utf8).write(to: folder.appendingPathComponent(scriptName))
         try Data(contentScript.utf8).write(to: folder.appendingPathComponent(contentScriptName))
         try Data(pageBridge.utf8).write(to: folder.appendingPathComponent(pageBridgeName))
+        try Data(pageIdle.utf8).write(to: folder.appendingPathComponent(pageIdleName))
         try Data(popupStyle.utf8).write(to: folder.appendingPathComponent(popupStyleName))
         let popups = popupPaths(in: manifest)
         let page = "<!DOCTYPE html><html><head>\(tag)\(viewport)</head><body></body></html>\n"
@@ -1129,17 +1154,18 @@ enum ExtensionCompatLayer {
 
       // Files an extension injects get the content-script stand-ins first,
       // as its manifest's content scripts do.
-      var contentHelper = "zbrowser-content.js";
+      // Files injected into the page's own world get only the idle stand-ins.
+      var contentHelper = "zbrowser-content.js", pageHelper = "zbrowser-idle.js";
       function withContentHelper(details) {
         try {
           if (!details || typeof details !== "object" || !Array.isArray(details.files) || !details.files.length) return details;
-          if (String(details.world || "").toUpperCase() === "MAIN") return details;
+          var helper = String(details.world || "").toUpperCase() === "MAIN" ? pageHelper : contentHelper;
           for (var i = 0; i < details.files.length; i++) {
-            if (String(details.files[i]).replace(/^\//, "") === contentHelper) return details;
+            if (String(details.files[i]).replace(/^\//, "") === helper) return details;
           }
           var copy = {};
           for (var key in details) copy[key] = details[key];
-          copy.files = [contentHelper].concat(details.files);
+          copy.files = [helper].concat(details.files);
           return copy;
         } catch (e) { return details; }
       }

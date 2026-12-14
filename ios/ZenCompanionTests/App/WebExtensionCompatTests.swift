@@ -250,7 +250,7 @@ final class WebExtensionCompatTests: XCTestCase {
         """)
         XCTAssertNil(context.exception)
         XCTAssertEqual(context.evaluateScript("calls.join('|')").toString(),
-                       "\(ExtensionCompatLayer.contentScriptName),client.js|w.js|func")
+                       "\(ExtensionCompatLayer.contentScriptName),client.js|\(ExtensionCompatLayer.pageIdleName),w.js|func")
     }
 
     func testAManifestWithCommentsGetsTheLayer() throws {
