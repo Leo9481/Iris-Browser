@@ -685,6 +685,32 @@ enum ExtensionCompatLayer {
 
       // Labels already reported as returning no promise, once each.
       var returnedNothing = {};
+      // In the background: a kind of message none of its listeners
+      // answered, once per kind, with who sent it.
+      var pendingChecks = {}, unanswered = {};
+      function noteAnswer(message, sender, answered) {
+        if (!isBackgroundPage || typeof setTimeout !== "function") return;
+        if (!message || typeof message !== "object" || typeof message.type !== "string") return;
+        var type = message.type.slice(0, 60);
+        var check = pendingChecks[type];
+        if (!check) {
+          check = pendingChecks[type] = { answered: false, listeners: 0 };
+          setTimeout(function () {
+            delete pendingChecks[type];
+            if (check.answered || unanswered[type]) return;
+            unanswered[type] = true;
+            var from = "";
+            try {
+              var own = (g.chrome && g.chrome.runtime && g.chrome.runtime.id) || "";
+              from = " (from " + String((sender && (sender.url || sender.origin)) || "?").slice(0, 120)
+                + ", " + (sender && sender.id === own ? "same extension" : "id " + String(sender && sender.id)) + ")";
+            } catch (e) {}
+            report("runtime.onMessage (" + type + "): none of its " + check.listeners + " listeners answered" + from);
+          }, 100);
+        }
+        check.listeners++;
+        if (answered) check.answered = true;
+      }
       // A listener that throws, or whose promise fails, is kept too:
       // the extension's own message code often swallows it.
       function wrapListenerEvent(owner, label) {
@@ -711,6 +737,7 @@ enum ExtensionCompatLayer {
                   report(label + kind + " listener threw: " + formatValue(e));
                   throw e;
                 }
+                try { noteAnswer(message, arguments[1], result !== undefined && result !== false); } catch (e) {}
                 if (result && typeof result.then === "function") {
                   try {
                     result.then(null, function (err) {
@@ -772,12 +799,13 @@ enum ExtensionCompatLayer {
             tries++;
             var ping;
             try { ping = orig.call(self, { __zbrowserPing: true }); } catch (e) { ping = null; }
-            if (!ping || typeof ping.then !== "function") { finish(null); return; }
+            if (!ping || typeof ping.then !== "function") { finish("runtime.sendMessage: couldn't check the background"); return; }
             var settled = false;
             var timer = setTimeout(function () { if (!settled) { settled = true; again(); } }, 2000);
             ping.then(function (reply) {
               if (reply !== undefined) {
-                finish(tries > 1 ? "runtime.sendMessage: waited " + seconds() + " s for the background to start" : null);
+                finish(tries > 1 ? "runtime.sendMessage: waited " + seconds() + " s for the background to start"
+                  : "runtime.sendMessage: the background was already running");
               } else if (!settled) { settled = true; clearTimeout(timer); again(); }
             }, function () {
               if (!settled) { settled = true; clearTimeout(timer); again(); }
@@ -838,6 +866,11 @@ enum ExtensionCompatLayer {
               if (timer !== null) { try { clearTimeout(timer); } catch (e) {} }
               var problem = errorReply(reply);
               if (problem) report(label + " was answered with an error: " + problem);
+              else if (reply === undefined && !(lastError && lastError.message) && isExtensionPage && !isBackgroundPage
+                       && label !== "runtime.sendMessage" && !returnedNothing["nothing:" + label]) {
+                returnedNothing["nothing:" + label] = true;
+                report(label + " was answered with nothing");
+              }
             };
             if (hasCallback) {
               var cb = args[lastIdx];

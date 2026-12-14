@@ -466,6 +466,37 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("sent").toInt32(), 1, "the background's own messages aren't held")
     }
 
+    func testTheBackgroundKeepsMessagesNoListenerAnswered() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var timers = [];
+        function setTimeout(f) { timers.push(f); return timers.length; }
+        function clearTimeout() {}
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/_generated_background_page.html" };
+        var added = [];
+        var chrome = { runtime: {
+          id: "x",
+          getManifest: function () { return {}; },
+          onMessage: { addListener: function (f) { added.push(f); }, removeListener: function () {}, hasListener: function () { return false; } },
+          sendMessage: function () { return Promise.resolve(); }
+        } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("""
+        chrome.runtime.onMessage.addListener(function (m) { return m.type === "KNOWN" ? Promise.resolve(1) : undefined; });
+        var sender = { id: "x", url: "webkit-extension://x/popup.html" };
+        added.forEach(function (f) { f({ type: "KNOWN" }, sender); });
+        added.forEach(function (f) { f({ type: "UNKNOWN" }, sender); });
+        timers.forEach(function (f) { f(); });
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(
+            context.evaluateScript("__zbrowserLastError").toString(),
+            "runtime.onMessage (UNKNOWN): none of its 2 listeners answered (from webkit-extension://x/popup.html, same extension)"
+        )
+    }
+
     func testCommentsAreTakenOutsideStringsOnly() {
         XCTAssertEqual(
             ExtensionCompatLayer.withoutComments("{\"a\": \"/* x */ \\\" // y\" // z\n}"),
