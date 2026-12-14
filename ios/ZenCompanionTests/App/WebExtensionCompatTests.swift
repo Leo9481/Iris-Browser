@@ -182,6 +182,49 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertEqual(ExtensionCompatLayer.popupPaths(in: ["browser_action": ["default_popup": "/p.html?x=1"]]), ["p.html"])
     }
 
+    func testContentScriptsGetTheStandInsFirst() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"content_scripts":[{"matches":["<all_urls>"],"js":["a.js"]},{"matches":["<all_urls>"],"js":["m.js"],"world":"MAIN"},{"matches":["<all_urls>"],"css":["c.css"]}]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        let entries = try XCTUnwrap(try manifest(in: folder)["content_scripts"] as? [[String: Any]])
+        XCTAssertEqual(entries[0]["js"] as? [String], [ExtensionCompatLayer.contentScriptName, "a.js"])
+        XCTAssertEqual(entries[1]["js"] as? [String], ["m.js"], "page-world scripts are left alone")
+        XCTAssertNil(entries[2]["js"])
+        let helper = try String(contentsOf: folder.appendingPathComponent(ExtensionCompatLayer.contentScriptName), encoding: .utf8)
+        XCTAssertEqual(helper, ExtensionCompatLayer.contentScript)
+        XCTAssertTrue(ExtensionCompatLayer.isCurrent(in: folder))
+
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("var setTimeout = function (f) { f(); return 1; }, clearTimeout = function () {};")
+        context.evaluateScript(helper)
+        context.evaluateScript("var left = -1; requestIdleCallback(function (d) { left = d.timeRemaining(); });")
+        XCTAssertNil(context.exception)
+        XCTAssertGreaterThanOrEqual(context.evaluateScript("left").toInt32(), 0)
+    }
+
+    func testInjectedFilesGetTheStandInsFirst() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var document = { readyState: "complete" };
+        var location = { protocol: "webkit-extension:", host: "x", pathname: "/_generated_background_page.html" };
+        var calls = [];
+        var chrome = { runtime: { id: "x", getManifest: function () { return {}; },
+            onMessage: { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } } },
+          scripting: { executeScript: function (d) { calls.push(d.files ? d.files.join(",") : "func"); return Promise.resolve([]); } } };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        context.evaluateScript("""
+        chrome.scripting.executeScript({ target: { tabId: 1 }, files: ["client.js"] });
+        chrome.scripting.executeScript({ target: { tabId: 1 }, files: ["w.js"], world: "MAIN" });
+        chrome.scripting.executeScript({ target: { tabId: 1 }, func: function () {} });
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("calls.join('|')").toString(),
+                       "\(ExtensionCompatLayer.contentScriptName),client.js|w.js|func")
+    }
+
     func testAManifestWithCommentsGetsTheLayer() throws {
         let folder = try newFolder()
         let text = "{\n  // a comment\n  \"name\": \"x // not a comment\", /* another */\n  \"version\": \"1\"\n}"

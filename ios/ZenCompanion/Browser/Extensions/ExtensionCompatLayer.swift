@@ -32,12 +32,33 @@ enum ExtensionCompatLayer {
     html, body { min-width: 0 !important; max-width: 100vw !important; }
     body { overflow-x: hidden; }
     """
+    /// Runs first in an extension's content scripts: what Safari lacks that
+    /// they call freely in Chrome and Firefox.
+    static let contentScriptName = "zbrowser-content.js"
+    static let contentScript = #"""
+    // Added by Z-Browser: stand-ins for what Safari lacks.
+    (function () {
+      var g = typeof globalThis !== "undefined" ? globalThis : self;
+      if (typeof g.requestIdleCallback !== "function") {
+        g.requestIdleCallback = function (callback) {
+          var start = Date.now();
+          return setTimeout(function () {
+            callback({ didTimeout: false, timeRemaining: function () { return Math.max(0, 50 - (Date.now() - start)); } });
+          }, 1);
+        };
+      }
+      if (typeof g.cancelIdleCallback !== "function") {
+        g.cancelIdleCallback = function (id) { clearTimeout(id); };
+      }
+    })();
+    """#
 
     /// The package already has this version of the layer.
     static func isCurrent(in folder: URL) -> Bool {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(scriptName)) else { return false }
         return data == Data(script.utf8)
             && FileManager.default.fileExists(atPath: folder.appendingPathComponent(popupStyleName).path)
+            && (try? Data(contentsOf: folder.appendingPathComponent(contentScriptName))) == Data(contentScript.utf8)
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
@@ -95,7 +116,18 @@ enum ExtensionCompatLayer {
             }
             manifest["background"] = background
         }
+        if var entries = manifest["content_scripts"] as? [[String: Any]] {
+            for index in entries.indices {
+                guard (entries[index]["world"] as? String)?.uppercased() != "MAIN",
+                      var js = entries[index]["js"] as? [String], !js.isEmpty, !js.contains(contentScriptName)
+                else { continue }
+                js.insert(contentScriptName, at: 0)
+                entries[index]["js"] = js
+            }
+            manifest["content_scripts"] = entries
+        }
         try Data(script.utf8).write(to: folder.appendingPathComponent(scriptName))
+        try Data(contentScript.utf8).write(to: folder.appendingPathComponent(contentScriptName))
         try Data(popupStyle.utf8).write(to: folder.appendingPathComponent(popupStyleName))
         let popups = popupPaths(in: manifest)
         let page = "<!DOCTYPE html><html><head>\(tag)\(viewport)</head><body></body></html>\n"
@@ -448,6 +480,18 @@ enum ExtensionCompatLayer {
         } catch (e) {}
       }
       g.__zbrowserReport = report;
+
+      // Safari has no requestIdleCallback; extensions made for Chrome and
+      // Firefox call it freely.
+      if (typeof g.requestIdleCallback !== "function" && typeof setTimeout === "function") {
+        g.requestIdleCallback = function (callback) {
+          var start = Date.now();
+          return setTimeout(function () {
+            callback({ didTimeout: false, timeRemaining: function () { return Math.max(0, 50 - (Date.now() - start)); } });
+          }, 1);
+        };
+        g.cancelIdleCallback = function (id) { clearTimeout(id); };
+      }
 
       if (g.addEventListener) {
         g.addEventListener("error", function (event) {
@@ -972,6 +1016,43 @@ enum ExtensionCompatLayer {
         });
       }
 
+      // Files an extension injects get the content-script stand-ins first,
+      // as its manifest's content scripts do.
+      var contentHelper = "zbrowser-content.js";
+      function withContentHelper(details) {
+        try {
+          if (!details || typeof details !== "object" || !Array.isArray(details.files) || !details.files.length) return details;
+          if (String(details.world || "").toUpperCase() === "MAIN") return details;
+          for (var i = 0; i < details.files.length; i++) {
+            if (String(details.files[i]).replace(/^\//, "") === contentHelper) return details;
+          }
+          var copy = {};
+          for (var key in details) copy[key] = details[key];
+          copy.files = [contentHelper].concat(details.files);
+          return copy;
+        } catch (e) { return details; }
+      }
+      function injecting(original) {
+        var wrapped = function () {
+          var args = Array.prototype.slice.call(arguments);
+          if (args.length) args[0] = withContentHelper(args[0]);
+          return original.apply(this, args);
+        };
+        wrapped.__zbrowser = true;
+        return wrapped;
+      }
+      function wrapExecuteScript(scripting) {
+        try {
+          var fn = scripting.executeScript;
+          if (typeof fn !== "function" || fn.__zbrowser) return;
+          defineOn(scripting, "executeScript", injecting(fn));
+          var proto = Object.getPrototypeOf(scripting);
+          if (proto && proto !== Object.prototype && typeof proto.executeScript === "function" && !proto.executeScript.__zbrowser) {
+            defineOn(proto, "executeScript", injecting(proto.executeScript));
+          }
+        } catch (e) {}
+      }
+
       var patched = typeof WeakSet === "function" ? new WeakSet() : null;
       // WebKit may drop an API object nothing holds and make a new one,
       // without the layer's changes, the next time a page reads it. The
@@ -1054,6 +1135,7 @@ enum ExtensionCompatLayer {
         }
         if (api.scripting) {
           fill(api.scripting, "ExecutionWorld", { ISOLATED: "ISOLATED", MAIN: "MAIN" });
+          wrapExecuteScript(api.scripting);
         }
         if (api.storage) {
           fill(api.storage, "managed", managedStorageArea());
