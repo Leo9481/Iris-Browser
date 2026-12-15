@@ -200,6 +200,34 @@ enum ExtensionCompatLayer {
             if (sent && typeof sent.catch === "function") sent.catch(function () {});
           } catch (e) {}
         };
+        // The content scripts' own warnings and errors, the first few of
+        // each: an extension that refuses a tap, or loses a message on its
+        // way, usually says so only there.
+        try {
+          var told = {}, toldCount = 0;
+          ["warn", "error"].forEach(function (level) {
+            var original = g.console && g.console[level];
+            if (typeof original !== "function" || original.__zbrowserContent) return;
+            var teed = function () {
+              try {
+                var parts = [];
+                for (var i = 0; i < arguments.length; i++) {
+                  var value = arguments[i];
+                  parts.push(value instanceof Error ? value.name + ": " + value.message : typeof value === "object" ? Object.prototype.toString.call(value) : String(value));
+                }
+                var line = parts.join(" ").slice(0, 200);
+                if (line && !told[line] && toldCount < 8) {
+                  told[line] = true;
+                  toldCount++;
+                  note("console." + level + " on " + location.host + ": " + line);
+                }
+              } catch (e) {}
+              return original.apply(this, arguments);
+            };
+            teed.__zbrowserContent = true;
+            g.console[level] = teed;
+          });
+        } catch (e) {}
         // On the named sites the extension's content scripts are made for,
         // notes that they ran, and what the page-world script found.
         try {
@@ -1106,6 +1134,39 @@ enum ExtensionCompatLayer {
               } catch (e) {}
               return undefined;
             });
+          } catch (e) {}
+          // Notes the first ports opened to the background, with the tab and
+          // frame WebKit says each came from, and the first kinds of message
+          // on them: what one frame sends another (an autofill list to its
+          // page) is often relayed this way.
+          try {
+            if (runtime.onConnect && typeof runtime.onConnect.addListener === "function") {
+              var portsNoted = 0, portKinds = {}, portKindsCount = 0;
+              runtime.onConnect.addListener(function (port) {
+                try {
+                  var sender = (port && port.sender) || {};
+                  var where = String(sender.url || "?").replace(/^[a-z-]+:\/\/[^\/]+/, "").replace(/[?#].*$/, "").slice(0, 60)
+                    + " (tab " + (sender.tab && sender.tab.id != null ? sender.tab.id : "none")
+                    + ", frame " + (sender.frameId != null ? sender.frameId : "?") + ")";
+                  if (portsNoted < 16) {
+                    portsNoted++;
+                    report("background: port \"" + String(port.name || "").slice(0, 60) + "\" opened from " + where);
+                  }
+                  port.onMessage.addListener(function (message) {
+                    try {
+                      var kind = message && typeof message === "object" && typeof message.type === "string" ? message.type.slice(0, 40) : typeof message;
+                      var inner = message && message.payload && typeof message.payload.type === "string" ? " carrying " + message.payload.type.slice(0, 40) : "";
+                      var key = kind + inner + where;
+                      if (portKinds[key] || portKindsCount >= 24) return;
+                      portKinds[key] = true;
+                      portKindsCount++;
+                      var target = message && typeof message.forwardTo === "string" ? ", for \"" + message.forwardTo.slice(0, 60) + "\"" : "";
+                      report("background: port message " + kind + inner + " from " + where + target);
+                    } catch (e) {}
+                  });
+                } catch (e) {}
+              });
+            }
           } catch (e) {}
         }
         var wrapMethod = function (methodName, wrapperFactory) {
