@@ -850,6 +850,8 @@ final class MiniBrowserModel {
     /// Set while this page is a popup whose first page hasn't shown yet: the
     /// host of the page that opened it ("" when unknown). See `PopupBlocking`.
     @ObservationIgnored var popupOpenerHost: String?
+    /// The reader's last taps on links that show, from the page. See `LinkTaps`.
+    @ObservationIgnored var linkTaps: [(url: URL, at: CFTimeInterval)] = []
     /// A window another page opened (`window.open`): a sign-in or payment
     /// window, which moves between sites on its own. See `PopupBlocking`.
     @ObservationIgnored var isPageWindow = false
@@ -1556,6 +1558,7 @@ final class MiniBrowserModel {
         FingerprintShield.addScript(to: controller, isPrivate: isPrivate, settings: shield)
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
+        LinkTaps.addScript(to: controller)
         YouTubeFullscreen.addScript(to: controller)
         BackFlash.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)

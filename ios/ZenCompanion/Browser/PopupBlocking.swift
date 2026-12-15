@@ -1,5 +1,6 @@
 import Foundation
 import QuartzCore
+import WebKit
 
 /// Popups and redirects a page makes on its own, without a tap: a page can
 /// still open windows and send you elsewhere when you ask it to.
@@ -82,4 +83,131 @@ enum PopupBlocking {
         "appleid.apple.com", "idmsa.apple.com",
         "login.microsoftonline.com", "login.microsoft.com", "login.live.com",
     ]
+}
+
+/// The links the reader really taps. WebKit calls a link "activated" when
+/// a script clicks it during a tap too, which is how many ads open their
+/// windows (a link made on the spot, or one hidden over the player). A
+/// window counts as a tapped link only when the page saw a real tap on a
+/// link to that very address, one that can be seen.
+enum LinkTaps {
+    static let handlerName = "zenLinkTap"
+    /// A tap this recent is the one that opened the window.
+    static let tapWindow: CFTimeInterval = 1.5
+
+    @MainActor static var world: WKContentWorld { .world(name: "ZenLinkTaps") }
+
+    /// How many of the last taps are kept: a page can change a link's
+    /// address as it's tapped, and both addresses count.
+    static let kept = 4
+
+    /// Whether a window for [url] comes from one of [taps], the reader's
+    /// last taps on links: the same address (its `#` part aside), just now.
+    static func isTappedLink(
+        _ url: URL,
+        taps: [(url: URL, at: CFTimeInterval)],
+        now: CFTimeInterval = CACurrentMediaTime()
+    ) -> Bool {
+        taps.contains { tap in
+            now >= tap.at && now - tap.at < tapWindow && sameAddress(url, tap.url)
+        }
+    }
+
+    static func sameAddress(_ a: URL, _ b: URL) -> Bool {
+        func parts(_ url: URL) -> [String]? {
+            guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let scheme = components.scheme?.lowercased(),
+                  let host = components.host?.lowercased() else { return nil }
+            let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+            return [scheme, host, String(components.port ?? -1), path, components.percentEncodedQuery ?? ""]
+        }
+        guard let left = parts(a), let right = parts(b) else { return false }
+        return left == right
+    }
+
+    @MainActor static func addScript(to controller: WKUserContentController) {
+        controller.addUserScript(WKUserScript(
+            source: script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: world
+        ))
+    }
+
+    /// Reports a real tap (never a script's click) on a link that shows:
+    /// not see-through, not hidden, and with something in it to tap, text,
+    /// a picture or a background, not an empty box laid over the page.
+    static let script = """
+    (function () {
+      if (window.__zenLinkTaps) return;
+      window.__zenLinkTaps = true;
+      var shows = function (link) {
+        var opacity = 1;
+        for (var node = link; node && node.nodeType === 1; node = node.parentElement || (node.getRootNode && node.getRootNode().host)) {
+          var style = getComputedStyle(node);
+          if (style.visibility === 'hidden' || style.display === 'none') return false;
+          opacity *= parseFloat(style.opacity);
+          if (!(opacity >= 0.1)) return false;
+        }
+        if ((link.textContent || '').trim()) return true;
+        if (link.querySelector('img, svg, picture, video, canvas, input, button')) return true;
+        var own = getComputedStyle(link);
+        if (own.backgroundImage && own.backgroundImage !== 'none') return true;
+        var colour = /rgba?\\(([^)]*)\\)/.exec(own.backgroundColor || '');
+        if (colour) {
+          var alpha = colour[1].split(',')[3];
+          if (alpha === undefined || parseFloat(alpha) > 0.1) return true;
+        }
+        return false;
+      };
+      var tell = function (href) {
+        try { window.webkit.messageHandlers.\(handlerName).postMessage(String(href)); } catch (e) {}
+      };
+      var tapped = null, sent = '';
+      document.addEventListener('click', function (event) {
+        tapped = null;
+        try {
+          if (!event.isTrusted) return;
+          // The whole path: a link inside a web component's shadow tree
+          // shows up at the document as the component itself.
+          var path = event.composedPath ? event.composedPath() : [event.target];
+          var link = null;
+          for (var i = 0; i < path.length && !link; i++) {
+            var node = path[i];
+            if (node && (node.tagName === 'A' || node.tagName === 'AREA') && node.hasAttribute('href')) link = node;
+          }
+          if (!link || (link.tagName === 'A' && !shows(link))) return;
+          tapped = link;
+          sent = String(link.href);
+          tell(sent);
+        } catch (e) {}
+      }, true);
+      // Once the page's own handlers have run: one may have changed the
+      // address (a redirect for counting the click).
+      window.addEventListener('click', function (event) {
+        try {
+          if (tapped && event.isTrusted && String(tapped.href) !== sent) tell(tapped.href);
+        } catch (e) {}
+        tapped = null;
+      }, false);
+    })();
+    """
+
+    /// Weak to the model, which owns the web view holding this handler.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        private weak var model: MiniBrowserModel?
+
+        init(model: MiniBrowserModel) {
+            self.model = model
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let text = message.body as? String, text.count < 4096, let url = URL(string: text) else { return }
+            MainActor.assumeIsolated {
+                guard let model else { return }
+                model.linkTaps.append((url, CACurrentMediaTime()))
+                if model.linkTaps.count > LinkTaps.kept { model.linkTaps.removeFirst(model.linkTaps.count - LinkTaps.kept) }
+            }
+        }
+    }
 }

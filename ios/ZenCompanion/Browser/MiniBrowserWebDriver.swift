@@ -163,6 +163,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        // Real taps on links, which tell a tapped link's window from an ad's.
+        configuration.userContentController.add(
+            LinkTaps.Handler(model: model),
+            contentWorld: LinkTaps.world,
+            name: LinkTaps.handlerName
+        )
+        LinkTaps.addScript(to: configuration.userContentController)
         BackFlash.addScript(to: configuration.userContentController)
         BackgroundPlayback.addScript(to: configuration.userContentController)
         // YouTube's own player in fullscreen, not the system's.
@@ -273,23 +280,39 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
             return nil
         }
-        // A web address an app may claim, from the reader's tap with "Open
-        // links in apps" on: the page still gets its window (an ad by the
-        // lists is already refused above), and if an app takes the address
-        // the window closes again. Taking the window away instead left the
-        // page with nothing from `window.open` ("your browser blocked the
-        // sign-in window"), and a tab of its own couldn't hand a sign-in
-        // back or close itself.
-        let forApp = tappedForApp && ["http", "https"].contains(url?.scheme?.lowercased() ?? "")
-        if !forApp, let url, MainActor.assumeIsolated({ model?.adBlockingApplies ?? true }), PopupBlocking.blocksPopup(
-            linkTapped: navigationAction.navigationType == .linkActivated,
-            from: webView.url,
-            to: url,
-            sized: windowFeatures.width != nil || windowFeatures.height != nil
-        ) {
-            MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
+        let isWeb = ["http", "https"].contains(url?.scheme?.lowercased() ?? "")
+        let sized = windowFeatures.width != nil || windowFeatures.height != nil
+        // A link the reader really tapped, one that shows: WebKit calls a
+        // link a script clicks during a tap "activated" too, and that is how
+        // many ads open their windows.
+        let linkTapped = navigationAction.navigationType == .linkActivated && url.map { url in
+            MainActor.assumeIsolated { LinkTaps.isTappedLink(url, taps: model?.linkTaps ?? []) }
+        } ?? false
+        let blocking = MainActor.assumeIsolated { model?.adBlockingApplies ?? true }
+        if let url, blocking, PopupBlocking.blocksPopup(linkTapped: linkTapped, from: webView.url, to: url, sized: sized) {
+            if tappedForApp, isWeb {
+                // "Open links in apps" on and a tap just before (a store's
+                // "open the game" button): an app that claims the address
+                // opens, and anything else stays blocked like any popup.
+                MainActor.assumeIsolated {
+                    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] opened in
+                        guard !opened else { return }
+                        MainActor.assumeIsolated { self?.model?.showBlockedNavigation(to: url, popup: true) }
+                    }
+                }
+            } else {
+                MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
+            }
             return nil
         }
+        // A web address an app may claim, from the reader's tap with "Open
+        // links in apps" on, that the rules above let open: the page still
+        // gets its window, and if an app takes the address the window
+        // closes again. Taking the window away instead left the page with
+        // nothing from `window.open` ("your browser blocked the sign-in
+        // window"), and a tab of its own couldn't hand a sign-in back or
+        // close itself.
+        let forApp = tappedForApp && isWeb
         return MainActor.assumeIsolated {
             if let model, let host = model.host {
                 // A real window: the page keeps its `window.opener`, and a
