@@ -850,6 +850,15 @@ final class MiniBrowserModel {
     /// Set while this page is a popup whose first page hasn't shown yet: the
     /// host of the page that opened it ("" when unknown). See `PopupBlocking`.
     @ObservationIgnored var popupOpenerHost: String?
+    /// Set while this popup is a script's window that opened blank (not a
+    /// tapped link, not sized like a sign-in): its first page must be on
+    /// the opener's site or a sign-in page. Popunders open blank and send
+    /// the window to the ad afterwards. See `PopupBlocking`.
+    @ObservationIgnored var popupOpenedBlank = false
+    /// When this page last opened a script's window. See `PopupBlocking.tabUnderTime`.
+    @ObservationIgnored var scriptWindowOpenedAt: CFTimeInterval = 0
+    /// The last blocked notice, so a page trying again and again shows it once.
+    @ObservationIgnored private var lastBlockNotice: (text: String, at: CFTimeInterval)?
     /// The reader's last taps on links that show, from the page. See `LinkTaps`.
     @ObservationIgnored var linkTaps: [(url: URL, at: CFTimeInterval)] = []
     /// A window another page opened (`window.open`): a sign-in or payment
@@ -885,6 +894,9 @@ final class MiniBrowserModel {
     func showBlockedNavigation(to url: URL, popup: Bool) {
         let site = url.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString
         let text = popup ? "Popup blocked · \(site)" : "Redirect blocked · \(site)"
+        let now = CACurrentMediaTime()
+        if let last = lastBlockNotice, last.text == text, now - last.at < 3 { return }
+        lastBlockNotice = (text, now)
         showNotice(text, symbol: "hand.raised.fill", actionTitle: String(localized: "Open")) { [weak self] in
             guard let self else { return }
             if popup {

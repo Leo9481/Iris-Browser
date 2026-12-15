@@ -16,6 +16,21 @@ enum PopupBlocking {
     /// A page just loaded may still be finishing its own redirect (a link
     /// shortener, a sign-in hand-off).
     static let settleTime: CFTimeInterval = 3
+    /// After a page opens a script's window, its own move to another site
+    /// this soon is the other half of a tab-under: the page reopened in a
+    /// new tab, and this one sent to an ad.
+    static let tabUnderTime: CFTimeInterval = 5
+
+    /// A window sized like a sign-in or payment window: a size asked for,
+    /// neither a speck (popunders open 5 by 5 windows) nor the whole screen
+    /// ([screen] wide, or a made-up 99999). Ads ask for both to pass as one.
+    static func isSignInSize(width: Double?, height: Double?, screen: CGSize) -> Bool {
+        guard width != nil || height != nil else { return false }
+        if let width, width < 100 || width > 4000 { return false }
+        if let height, height < 100 || height > 4000 { return false }
+        if let width, abs(width - screen.width) <= 2, (height ?? screen.height) >= screen.height * 0.7 { return false }
+        return true
+    }
 
     /// A new window from a script, to another site, that isn't sized like a
     /// sign-in or payment window. A tapped `target=_blank` link, a window on
@@ -49,13 +64,18 @@ enum PopupBlocking {
         navigationInFlight: Bool,
         pageFinishedAt: CFTimeInterval,
         lastTouchAt: CFTimeInterval,
-        appLoadAt: CFTimeInterval
+        appLoadAt: CFTimeInterval,
+        afterScriptWindow: Bool = false
     ) -> Bool {
         let now = CACurrentMediaTime()
-        guard !navigationInFlight, !returning, !inWindow,
-              pageFinishedAt > 0, now - pageFinishedAt > settleTime,
-              now - lastTouchAt > touchWindow,
-              now - appLoadAt > touchWindow,
+        // Just after the page opened a script's window, a tap or a page still
+        // settling doesn't excuse the move: that is how a tab-under works.
+        let excused = !afterScriptWindow && (
+            pageFinishedAt <= 0 || now - pageFinishedAt <= settleTime
+                || now - lastTouchAt <= touchWindow
+                || now - appLoadAt <= touchWindow
+        )
+        guard !navigationInFlight, !returning, !inWindow, !excused,
               !isSignInPage(target), !(page.map(isSignInPage) ?? false),
               let targetHost = target.host, !targetHost.isEmpty,
               let pageHost = page?.host, !pageHost.isEmpty

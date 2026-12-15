@@ -124,4 +124,31 @@ final class PopupBlockingTests: XCTestCase {
         XCTAssertTrue(PopupBlocking.blocksPopup(linkTapped: tapped, from: site, to: ad, sized: false))
         XCTAssertFalse(PopupBlocking.blocksPopup(linkTapped: true, from: site, to: ad, sized: false))
     }
+
+    func testOnlyAWindowSizedLikeASignInCountsAsSized() {
+        let phone = CGSize(width: 393, height: 852)
+        // Sign-in and payment windows ask for a window of their own size.
+        XCTAssertTrue(PopupBlocking.isSignInSize(width: 500, height: 600, screen: phone))
+        XCTAssertTrue(PopupBlocking.isSignInSize(width: 450, height: nil, screen: phone))
+        // No size, a popunder's speck, the whole screen, a made-up size.
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: nil, height: nil, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 5, height: 5, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 393, height: 852, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 99999, height: 99999, screen: phone))
+    }
+
+    func testAMoveRightAfterAScriptsWindowIsBlockedEvenWithATap() {
+        let now = CACurrentMediaTime()
+        let ad = URL(string: "https://ads.example.net/landing")!
+        func blocks(afterScriptWindow: Bool) -> Bool {
+            PopupBlocking.blocksRedirect(
+                from: site, to: ad, returning: false, inWindow: false,
+                navigationInFlight: false, pageFinishedAt: now - 60,
+                lastTouchAt: now - 0.5, appLoadAt: now - 120,
+                afterScriptWindow: afterScriptWindow
+            )
+        }
+        XCTAssertFalse(blocks(afterScriptWindow: false))
+        XCTAssertTrue(blocks(afterScriptWindow: true))
+    }
 }
