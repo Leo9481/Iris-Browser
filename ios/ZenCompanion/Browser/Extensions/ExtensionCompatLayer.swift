@@ -245,62 +245,146 @@ enum ExtensionCompatLayer {
             note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
           }
         } catch (e) {}
-        // Picks from an extension's own suggestion list: what the page's
-        // top layer looks like when the pick arrives (some extensions only
-        // trust a pick while their list is the topmost, visible popover),
-        // and what the extension then asks its background page.
+        // Picks from an extension's own suggestion list, step by step: the
+        // page's top layer when the pick arrives (some extensions only trust
+        // a pick while their list is the topmost, visible popover), what the
+        // content script asks its background page and gets back, what the
+        // background sends to fill, whether fields change, and any error.
+        // Counts only: no field values are noted.
         try {
           var watched = function (type) { return typeof type === "string" && /AUTOFILL|_ACTION$/.test(type); };
+          var describe = function (element) {
+            var name = element.tagName.toLowerCase().slice(0, 40);
+            return element.id ? name + "#" + String(element.id).slice(0, 30) : name;
+          };
           var topLayer = function () {
             try {
               var parts = [];
               Array.prototype.slice.call(document.querySelectorAll(":popover-open")).forEach(function (element) {
                 var style = getComputedStyle(element);
-                parts.push(element.tagName.toLowerCase().slice(0, 40) + " (opacity " + style.opacity + ", " + style.visibility + ", filter " + style.filter + ", blend " + style.mixBlendMode + ")");
+                parts.push(describe(element) + " (opacity " + style.opacity + ", " + style.visibility + ", filter " + style.filter + ", blend " + style.mixBlendMode + ")");
               });
               return ("popover" in HTMLElement.prototype ? "" : "no popover support; ") + "open popovers, topmost last: " + (parts.join(", ") || "none") + "; modals " + document.querySelectorAll(":modal").length;
             } catch (e) { return "top layer unreadable: " + e.message; }
           };
-          var connect = api.runtime.connect;
-          if (typeof connect === "function" && !connect.__zbrowserContent) {
-            var watchedConnect = function () {
-              var port = connect.apply(api.runtime, arguments);
+          var toggles = 0;
+          document.addEventListener("toggle", function (event) {
+            try {
+              var target = event.target;
+              if (toggles >= 16 || !target || !target.tagName) return;
+              toggles++;
+              note("popover " + toggles + " on " + location.host + ": " + describe(target) + " " + (event.newState || "?"));
+            } catch (e) {}
+          }, true);
+          var inputs = [], picked = false;
+          document.addEventListener("input", function (event) {
+            if (!picked || inputs.length >= 20) return;
+            try { inputs.push((event.target && event.target.type || "?") + (event.isTrusted ? "" : " (script)")); } catch (e) {}
+          }, true);
+          var afterPick = function () {
+            picked = true;
+            inputs = [];
+            setTimeout(function () {
               try {
-                port.onMessage.addListener(function (message) {
-                  try {
-                    var inner = message && message.payload && message.payload.type;
-                    if (watched(inner)) note("pick " + inner.slice(0, 60) + " arrived on " + location.host + "; " + topLayer());
-                  } catch (e) {}
-                });
+                var count = function (selector) {
+                  var all = Array.prototype.slice.call(document.querySelectorAll(selector));
+                  return all.filter(function (field) { return field.value !== ""; }).length + " of " + all.length;
+                };
+                note("after the pick on " + location.host + ": " + inputs.length + " input events" + (inputs.length ? " (" + inputs.slice(0, 6).join(", ") + ")" : "") + "; password fields filled " + count("input[type=password]") + ", text and email fields filled " + count("input[type=text], input[type=email], input:not([type])"));
               } catch (e) {}
-              return port;
-            };
-            watchedConnect.__zbrowserContent = true;
-            api.runtime.connect = watchedConnect;
-          }
-          var send = api.runtime.sendMessage;
-          if (!send.__zbrowserContent) {
-            var watchedSend = function (message) {
-              var result = send.apply(api.runtime, arguments);
-              try {
-                var kind = message && typeof message === "object" ? message.type : undefined;
-                if (watched(kind) && result && typeof result.then === "function") {
-                  kind = kind.slice(0, 60);
-                  result.then(function (answer) {
-                    var shape = answer && typeof answer === "object"
-                      ? "{" + Object.keys(answer).slice(0, 8).join(", ") + "}" + (answer.error ? " error " + String(answer.error).slice(0, 80) : "")
-                      : String(answer);
-                    note("sent " + kind + " from " + location.host + "; answer " + shape);
-                  }, function (error) {
-                    note("sent " + kind + " from " + location.host + "; failed: " + String(error && error.message || error).slice(0, 120));
-                  });
-                }
-              } catch (e) {}
-              return result;
-            };
-            watchedSend.__zbrowserContent = true;
-            api.runtime.sendMessage = watchedSend;
-          }
+              picked = false;
+            }, 1500);
+          };
+          var watchPort = function (port, how) {
+            try {
+              port.onMessage.addListener(function (message) {
+                try {
+                  var kind = message && message.type, inner = message && message.payload && message.payload.type;
+                  if (watched(inner)) {
+                    note("pick " + inner.slice(0, 60) + " arrived " + how + " on " + location.host + "; " + topLayer());
+                    if (/AUTOFILL/.test(inner)) afterPick();
+                  } else if (watched(kind)) {
+                    note("got " + kind.slice(0, 60) + " " + how + " on " + location.host);
+                  }
+                } catch (e) {}
+              });
+            } catch (e) {}
+          };
+          var runtimes = [];
+          [g.browser, g.chrome].forEach(function (candidate) {
+            if (candidate && candidate.runtime && runtimes.indexOf(candidate.runtime) < 0) runtimes.push(candidate.runtime);
+          });
+          runtimes.forEach(function (runtime) {
+            var connect = runtime.connect;
+            if (typeof connect === "function" && !connect.__zbrowserContent) {
+              var watchedConnect = function () {
+                var port = connect.apply(runtime, arguments);
+                watchPort(port, "by port");
+                return port;
+              };
+              watchedConnect.__zbrowserContent = true;
+              try { runtime.connect = watchedConnect; } catch (e) {}
+            }
+            var send = runtime.sendMessage;
+            if (typeof send === "function" && !send.__zbrowserContent) {
+              var watchedSend = function () {
+                var result = send.apply(runtime, arguments);
+                try {
+                  var message;
+                  for (var i = 0; i < arguments.length; i++) {
+                    if (arguments[i] && typeof arguments[i] === "object") { message = arguments[i]; break; }
+                  }
+                  var kind = message && message.type;
+                  if (watched(kind)) {
+                    kind = kind.slice(0, 60);
+                    var answered = function (answer) {
+                      var shape = answer && typeof answer === "object"
+                        ? "{" + Object.keys(answer).slice(0, 8).join(", ") + "}" + (typeof answer.type === "string" ? " type " + answer.type.slice(0, 40) : "") + (answer.error ? " error " + String(answer.error).slice(0, 100) : "")
+                        : String(answer);
+                      note("sent " + kind + " from " + location.host + "; answer " + shape);
+                    };
+                    if (result && typeof result.then === "function") {
+                      result.then(answered, function (error) {
+                        note("sent " + kind + " from " + location.host + "; failed: " + String(error && error.message || error).slice(0, 120));
+                      });
+                    } else {
+                      note("sent " + kind + " from " + location.host + "; no promise back");
+                    }
+                  }
+                } catch (e) {}
+                return result;
+              };
+              watchedSend.__zbrowserContent = true;
+              try { runtime.sendMessage = watchedSend; } catch (e) {}
+            }
+            try {
+              runtime.onMessage.addListener(function (message) {
+                try {
+                  if (message && watched(message.type)) note("got " + message.type.slice(0, 60) + " by message on " + location.host);
+                } catch (e) {}
+                return undefined;
+              });
+            } catch (e) {}
+            try {
+              if (runtime.onConnect) runtime.onConnect.addListener(function (port) { watchPort(port, "by incoming port"); });
+            } catch (e) {}
+          });
+          var errors = 0;
+          var failed = function (text) {
+            if (errors >= 6) return;
+            errors++;
+            note("error " + errors + " on " + location.host + ": " + String(text).slice(0, 180));
+          };
+          g.addEventListener("error", function (event) {
+            if (/^https?:/.test(event.filename || "")) return;
+            try { failed((event.message || "error") + (event.filename ? " at " + String(event.filename).replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 60) + ":" + event.lineno : "")); } catch (e) {}
+          });
+          g.addEventListener("unhandledrejection", function (event) {
+            try {
+              var reason = event.reason;
+              failed("unhandled rejection: " + (reason instanceof Error ? reason.name + ": " + reason.message : String(reason)));
+            } catch (e) {}
+          });
         } catch (e) {}
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
@@ -1172,7 +1256,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent) /.test(message.__zbrowserNote))) {
+                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error) /.test(message.__zbrowserNote))) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
