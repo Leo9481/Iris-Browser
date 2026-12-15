@@ -1,6 +1,24 @@
 import Foundation
 import Observation
 
+/// How an extension's popup, often made for a wider desktop window, fits
+/// the sheet it opens in.
+enum WebExtensionPopupSize: String, CaseIterable, Identifiable {
+    /// Its own width when that fits, stretched to the sheet. A wider one is
+    /// laid out at its own width, no wider than `widestLayout`, and scaled
+    /// down to the sheet.
+    case fit
+    /// Its own width always, scaled down to the sheet when wider.
+    case designed
+    /// The sheet's width at full size: what's wider reflows.
+    case full
+
+    var id: String { rawValue }
+
+    /// Widest layout `fit` scales down: on a phone, a little over 80%.
+    static let widestLayout: Double = 480
+}
+
 /// One installed browser extension: its switches, what the reader let it
 /// do, and where its package is kept. The package itself (a ZIP archive or
 /// a folder) sits next to the list in Application Support.
@@ -26,8 +44,13 @@ struct InstalledWebExtension: Codable, Identifiable, Equatable {
     /// What the reader allowed: manifest permission names and match patterns.
     var grantedPermissions: [String]
     var grantedMatchPatterns: [String]
+    /// How its popup fits the sheet: a `WebExtensionPopupSize` raw value,
+    /// nil for the default. Text, so a value this version doesn't know
+    /// can't make the list unreadable.
+    var popupSize: String?
 
     var isFolder: Bool { !packageName.hasSuffix(".zip") }
+    var popupFit: WebExtensionPopupSize { popupSize.flatMap(WebExtensionPopupSize.init(rawValue:)) ?? .fit }
 }
 
 /// The installed extensions, kept in Application Support. Loading them into
@@ -91,6 +114,10 @@ final class WebExtensionStore {
 
     func setRunsInPrivateTabs(_ allowed: Bool, for id: UUID) {
         update(id) { $0.runsInPrivateTabs = allowed }
+    }
+
+    func setPopupSize(_ size: WebExtensionPopupSize, for id: UUID) {
+        update(id) { $0.popupSize = size == .fit ? nil : size.rawValue }
     }
 
     /// Adds what the reader allowed while it ran (`permissions.request`).

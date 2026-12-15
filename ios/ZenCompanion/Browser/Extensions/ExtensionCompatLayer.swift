@@ -119,6 +119,55 @@ enum ExtensionCompatLayer {
     })();
     """#
 
+    /// Goes in front of the scripts an extension lets pages load
+    /// (`web_accessible_resources`): a page can run one from a plain
+    /// `<script>` tag, where `pageIdleName` doesn't come first. On one line,
+    /// so the file's own line numbers move by one only.
+    static let pagePrefix = "/* Added by Z-Browser: stand-ins for what Safari lacks. */ "
+        + pageIdle.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.hasPrefix("//") }
+            .joined(separator: " ")
+        + "\n"
+
+    /// The scripts `web_accessible_resources` names exactly (no wildcards),
+    /// as paths inside the package.
+    static func pageResourceScripts(in manifest: [String: Any]) -> [String] {
+        let listed = manifest["web_accessible_resources"] as? [Any] ?? []
+        let names = listed.flatMap { item -> [String] in
+            if let name = item as? String { return [name] }
+            return (item as? [String: Any])?["resources"] as? [String] ?? []
+        }
+        let paths = names.compactMap { name -> String? in
+            guard name.lowercased().hasSuffix(".js"), !name.contains("*"),
+                  let path = packagePath(name), !path.isEmpty
+            else { return nil }
+            return path
+        }
+        return Array(Set(paths)).sorted()
+    }
+
+    /// [text] with `pagePrefix` in front, or as it is: it's there already,
+    /// or the file opens with "use strict", which the prefix would switch off.
+    static func withPagePrefix(_ text: String) -> String {
+        let start = text.drop { $0 == "\u{FEFF}" || $0.isWhitespace }
+        if text.hasPrefix(pagePrefix) || start.hasPrefix("\"use strict\"") || start.hasPrefix("'use strict'") {
+            return text
+        }
+        return pagePrefix + text
+    }
+
+    /// Every script pages may load has the prefix, or needs none.
+    private static func pageResourcesArePrepared(in folder: URL) -> Bool {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = jsonObject(data)
+        else { return true }
+        return pageResourceScripts(in: manifest).allSatisfy { path in
+            guard let text = try? String(contentsOf: folder.appendingPathComponent(path), encoding: .utf8) else { return true }
+            return withPagePrefix(text) == text
+        }
+    }
+
     /// Runs first in an extension's content scripts: what Safari lacks that
     /// they call freely in Chrome and Firefox.
     static let contentScriptName = "zbrowser-content.js"
@@ -191,6 +240,7 @@ enum ExtensionCompatLayer {
             && (try? Data(contentsOf: folder.appendingPathComponent(contentScriptName))) == Data(contentScript.utf8)
             && (try? Data(contentsOf: folder.appendingPathComponent(pageBridgeName))) == Data(pageBridge.utf8)
             && (try? Data(contentsOf: folder.appendingPathComponent(pageIdleName))) == Data(pageIdle.utf8)
+            && pageResourcesArePrepared(in: folder)
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
@@ -275,6 +325,12 @@ enum ExtensionCompatLayer {
         try Data(pageBridge.utf8).write(to: folder.appendingPathComponent(pageBridgeName))
         try Data(pageIdle.utf8).write(to: folder.appendingPathComponent(pageIdleName))
         try Data(popupStyle.utf8).write(to: folder.appendingPathComponent(popupStyleName))
+        for path in pageResourceScripts(in: manifest) {
+            let url = folder.appendingPathComponent(path)
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let prepared = withPagePrefix(text)
+            if prepared != text { try Data(prepared.utf8).write(to: url) }
+        }
         let popups = popupPaths(in: manifest)
         let page = "<!DOCTYPE html><html><head>\(tag)\(viewport)</head><body></body></html>\n"
         try Data(page.utf8).write(to: folder.appendingPathComponent(errorsPage))

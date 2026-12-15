@@ -204,6 +204,33 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(context.evaluateScript("left").toInt32(), 0)
     }
 
+    func testScriptsPagesMayLoadGetTheStandInsFirst() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"web_accessible_resources":[{"resources":["e.js","/s.js","u.js","x/*.js","p.png"],"matches":["<all_urls>"]}]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        try Data("a();".utf8).write(to: folder.appendingPathComponent("e.js"))
+        try Data("b();".utf8).write(to: folder.appendingPathComponent("s.js"))
+        try Data("\"use strict\";c();".utf8).write(to: folder.appendingPathComponent("u.js"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        let read = { (name: String) in try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) }
+        XCTAssertEqual(try read("e.js"), ExtensionCompatLayer.pagePrefix + "a();", "added once")
+        XCTAssertEqual(try read("s.js"), ExtensionCompatLayer.pagePrefix + "b();")
+        XCTAssertEqual(try read("u.js"), "\"use strict\";c();", "strict mode kept")
+        XCTAssertEqual(ExtensionCompatLayer.pagePrefix.filter { $0 == "\n" }.count, 1)
+        XCTAssertTrue(ExtensionCompatLayer.isCurrent(in: folder))
+        XCTAssertEqual(ExtensionCompatLayer.pageResourceScripts(in: ["web_accessible_resources": ["m.js", "i.png"]]), ["m.js"])
+
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("var setTimeout = function (f) { f(); return 1; }, clearTimeout = function () {}; function a() {}")
+        context.evaluateScript(try read("e.js"))
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("typeof requestIdleCallback").toString(), "function")
+
+        try Data("a();".utf8).write(to: folder.appendingPathComponent("e.js"))
+        XCTAssertFalse(ExtensionCompatLayer.isCurrent(in: folder), "an older package is prepared again")
+    }
+
     func testSitesAnExtensionBridgesDontSeeAPageRuntime() throws {
         let folder = try newFolder()
         try Data(#"{"manifest_version":3,"content_scripts":[{"matches":["https://*/*"],"js":["all.js"]},{"matches":["https://account.example.com/*","https://pass.example.com/*"],"js":["external.js"]},{"matches":["https://*/*"],"js":["w.js"],"world":"MAIN"}]}"#.utf8)

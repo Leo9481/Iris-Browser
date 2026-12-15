@@ -4700,6 +4700,52 @@
         }
       }
     },
+    "As designed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie vorgesehen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como se diseñó"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tel que conçu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come progettato"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como foi projetado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как задумано"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按原始设计"
+          }
+        }
+      }
+    },
     "ask every time": {
       "localizations": {
         "de": {
@@ -19712,6 +19758,52 @@
         }
       }
     },
+    "Fit to screen": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An Bildschirm anpassen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar a la pantalla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adapter à l’écran"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adatta allo schermo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar à tela"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По размеру экрана"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适合屏幕"
+          }
+        }
+      }
+    },
     "folder.live.github": {
       "extractionState": "manual",
       "localizations": {
@@ -19913,6 +20005,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件夹：%@"
+          }
+        }
+      }
+    },
+    "For a popup made for a wider screen. Fit to screen shrinks it a little when needed, As designed shows its whole layout smaller, and Full size keeps the text big and lets the layout reflow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für ein Popup, das für einen breiteren Bildschirm gemacht ist. „An Bildschirm anpassen“ verkleinert es bei Bedarf etwas, „Wie vorgesehen“ zeigt das ganze Layout kleiner, und „Volle Größe“ lässt den Text groß und das Layout neu umbrechen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para una ventana emergente pensada para una pantalla más ancha. «Ajustar a la pantalla» la reduce un poco cuando hace falta, «Como se diseñó» muestra todo su diseño más pequeño y «Tamaño completo» mantiene el texto grande y deja que el diseño se reorganice."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour un popup conçu pour un écran plus large. « Adapter à l’écran » le réduit un peu si besoin, « Tel que conçu » affiche toute sa mise en page en plus petit, et « Taille réelle » garde le texte grand et laisse la mise en page se réorganiser."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per un popup pensato per uno schermo più largo. «Adatta allo schermo» lo rimpicciolisce un po’ quando serve, «Come progettato» mostra tutto il layout più piccolo e «Dimensione piena» mantiene il testo grande e lascia che il layout si riadatti."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para um pop-up feito para uma tela mais larga. “Ajustar à tela” o reduz um pouco quando necessário, “Como foi projetado” mostra todo o layout menor e “Tamanho real” mantém o texto grande e deixa o layout se reorganizar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для всплывающего окна, рассчитанного на более широкий экран. «По размеру экрана» немного уменьшает его при необходимости, «Как задумано» показывает весь макет мельче, а «Полный размер» оставляет текст крупным и перестраивает макет."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适用于为更宽屏幕设计的弹出窗口。“适合屏幕”会在需要时稍微缩小它，“按原始设计”会以较小的尺寸显示完整布局，“原始大小”则保持文字大小并重新排列布局。"
           }
         }
       }
@@ -20699,6 +20837,52 @@
         }
       }
     },
+    "Full size": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volle Größe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamaño completo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille réelle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimensione piena"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamanho real"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Полный размер"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始大小"
+          }
+        }
+      }
+    },
     "Fullscreen": {
       "localizations": {
         "de": {
@@ -20741,6 +20925,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "全屏"
+          }
+        }
+      }
+    },
+    "Hide errors": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehler ausblenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar errores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer les erreurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi errori"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar erros"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть ошибки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏错误"
           }
         }
       }
@@ -30618,6 +30848,52 @@
         }
       }
     },
+    "Popup size": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Popup-Größe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamaño de la ventana emergente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille du popup"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimensione popup"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamanho do pop-up"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Размер всплывающего окна"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "弹出窗口大小"
+          }
+        }
+      }
+    },
     "PREFERENCES": {
       "localizations": {
         "de": {
@@ -39010,6 +39286,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示代码"
+          }
+        }
+      }
+    },
+    "Show errors": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehler anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar errores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les erreurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra errori"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar erros"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать ошибки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示错误"
           }
         }
       }

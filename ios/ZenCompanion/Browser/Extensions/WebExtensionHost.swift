@@ -1041,10 +1041,12 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         for context: WKWebExtensionContext,
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
-        guard let popup = action.popupViewController, let top = Self.topViewController() else {
+        guard let content = action.popupViewController, let top = Self.topViewController() else {
             completionHandler(CocoaError(.featureUnsupported))
             return
         }
+        let size = id(of: context).flatMap { store.item($0)?.popupFit } ?? .fit
+        let popup = WebExtensionPopupController(content: content, webView: action.popupWebView, size: size)
         popup.modalPresentationStyle = .pageSheet
         if let sheet = popup.sheetPresentationController {
             // Full height first: popups are made for a fixed desktop size
@@ -1142,6 +1144,155 @@ final class WebExtensionPageController: UIViewController {
             systemItem: .done,
             primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
         )
+    }
+}
+
+/// Holds an extension's popup in its sheet, across the sheet's whole width
+/// (landscape too), at a zoom that fits the width the popup is made for.
+/// WebKit's own popup controller is a child: when the popup closes itself,
+/// its dismissal closes the sheet.
+@available(iOS 18.4, *)
+final class WebExtensionPopupController: UIViewController {
+    private let content: UIViewController
+    private weak var webView: WKWebView?
+    private let size: WebExtensionPopupSize
+    /// The popup's own width in CSS pixels; 0 for one that takes whatever
+    /// width it's given.
+    private var designedWidth: Double = 0
+    private var sheetWidth: Double = 0
+    private var measuring: Task<Void, Never>?
+
+    init(content: UIViewController, webView: WKWebView?, size: WebExtensionPopupSize) {
+        self.content = content
+        self.webView = webView
+        self.size = size
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        addChild(content)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(content.view)
+        NSLayoutConstraint.activate([
+            content.view.topAnchor.constraint(equalTo: view.topAnchor),
+            content.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            content.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+        ])
+        content.didMove(toParent: self)
+        // Popups often draw their content a moment after they load.
+        measuring = Task { [weak self] in
+            for delay in [0.15, 0.5, 1.0, 2.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                await self.measure()
+            }
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // WebKit's controller may keep the web view at the popup's own
+        // size; it takes the whole sheet instead.
+        if let webView, webView.superview === content.view, webView.translatesAutoresizingMaskIntoConstraints,
+           webView.frame != content.view.bounds {
+            webView.frame = content.view.bounds
+            webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
+        let width = Double(content.view.bounds.width)
+        if width > 0, abs(width - sheetWidth) > 0.5 {
+            sheetWidth = width
+            fit()
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        measuring?.cancel()
+    }
+
+    /// With Z-Browser's own popup styles set aside: the popup's body width
+    /// and how wide its content runs.
+    private static let measureScript = """
+    (function () {
+      var link = document.querySelector('link[href="/\(ExtensionCompatLayer.popupStyleName)"]');
+      var fill = document.getElementById("zbrowser-popup-fill");
+      if (link) link.disabled = true;
+      if (fill) fill.disabled = true;
+      var d = document.documentElement, b = document.body;
+      var body = b ? b.getBoundingClientRect().width : 0;
+      var overflow = Math.max(d.scrollWidth, b ? b.scrollWidth : 0);
+      if (link) link.disabled = false;
+      if (fill) fill.disabled = false;
+      return { body: body, overflow: overflow };
+    })()
+    """
+
+    private func measure() async {
+        guard let webView,
+              let values = (try? await webView.evaluateJavaScript(Self.measureScript, in: nil, contentWorld: .page))
+                as? [String: Any],
+              let body = (values["body"] as? NSNumber)?.doubleValue,
+              let overflow = (values["overflow"] as? NSNumber)?.doubleValue,
+              sheetWidth > 0
+        else { return }
+        // The page's width in CSS pixels, from the sheet's: the page itself
+        // may widen to the content while it's measured.
+        let page = sheetWidth / Double(webView.pageZoom)
+        let designed: Double
+        if max(body, overflow) > page + 1 {
+            designed = max(body, overflow)
+        } else if webView.pageZoom < 0.999 {
+            // Scaled to its own width already, it fits the page exactly.
+            return
+        } else if body > 0, body < page - 1 {
+            designed = body
+        } else {
+            designed = 0
+        }
+        guard abs(designed - designedWidth) > 0.5 else { return }
+        designedWidth = designed
+        fit()
+    }
+
+    /// Zooms the page so the popup's layout is as wide as `size` asks, and
+    /// fits the popup to that width when it's made for another: stretched
+    /// across a wider sheet, or narrowed to the layout chosen.
+    private func fit() {
+        guard let webView, sheetWidth > 0 else { return }
+        var zoom = 1.0
+        if designedWidth > sheetWidth {
+            switch size {
+            case .fit: zoom = sheetWidth / min(designedWidth, WebExtensionPopupSize.widestLayout)
+            case .designed: zoom = sheetWidth / designedWidth
+            case .full: zoom = 1
+            }
+        }
+        zoom = min(1, max(0.3, zoom))
+        if abs(Double(webView.pageZoom) - zoom) > 0.005 {
+            webView.pageZoom = CGFloat(zoom)
+        }
+        let layoutWidth = sheetWidth / zoom
+        let refit = size != .designed && designedWidth > 0 && abs(designedWidth - layoutWidth) > 1
+        webView.evaluateJavaScript(Self.fillScript(refit), completionHandler: nil)
+    }
+
+    /// Fits the page to the width it's laid out at, or stops. `--popup-width`
+    /// is what some popups (Proton Pass's) size their layout by.
+    private static func fillScript(_ on: Bool) -> String {
+        """
+        (function () {
+          var s = document.getElementById("zbrowser-popup-fill");
+          if (!\(on ? "true" : "false")) { if (s) s.remove(); return; }
+          if (!s) { s = document.createElement("style"); s.id = "zbrowser-popup-fill"; }
+          s.textContent = "html, body { width: 100% !important; min-width: 0 !important; max-width: none !important; } :root { --popup-width: 100% !important; }";
+          (document.head || document.documentElement).appendChild(s);
+        })()
+        """
     }
 }
 

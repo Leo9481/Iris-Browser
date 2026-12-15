@@ -273,8 +273,32 @@ private struct WebExtensionDetailPage: View {
                         set: { store.setRunsInPrivateTabs($0, for: id) }
                     )
                 )
+                SettingsHairline(scheme: scheme)
+                let popupSize = store.item(id)?.popupFit ?? .fit
+                SettingsRow(title: "Popup size", systemImage: "arrow.up.left.and.arrow.down.right", scheme: scheme) {
+                    Menu {
+                        ForEach(WebExtensionPopupSize.allCases) { size in
+                            Button {
+                                store.setPopupSize(size, for: id)
+                            } label: {
+                                if popupSize == size {
+                                    Label(size.title, systemImage: "checkmark")
+                                } else {
+                                    Text(size.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        SettingsMenuValue(text: popupSize.title, scheme: scheme)
+                    }
+                }
             }
             .liftCard(scheme)
+            Text("For a popup made for a wider screen. Fit to screen shrinks it a little when needed, As designed shows its whole layout smaller, and Full size keeps the text big and lets the layout reflow.")
+                .zenFont(12, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme).opacity(0.45))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
 
             SettingsSection(title: "Permissions", scheme: scheme) {
                 WebExtensionLines(
@@ -380,7 +404,19 @@ private struct WebExtensionLines: View {
     }
 }
 
+extension WebExtensionPopupSize {
+    var title: String {
+        switch self {
+        case .fit: String(localized: "Fit to screen")
+        case .designed: String(localized: "As designed")
+        case .full: String(localized: "Full size")
+        }
+    }
+}
+
 /// What went wrong in an extension, newest first, to read or copy.
+/// Closed at first, so Remove below it stays in reach; the log is read
+/// once it's opened.
 @available(iOS 18.4, *)
 private struct WebExtensionErrorsSection: View {
     let id: UUID
@@ -388,45 +424,74 @@ private struct WebExtensionErrorsSection: View {
     let host: WebExtensionHost
 
     @State private var log: ExtensionErrorLog?
+    @State private var isOpen = false
 
     var body: some View {
         SettingsSection(title: "Errors", scheme: scheme) {
-            let status = host.statusLines(for: id)
-            if !status.isEmpty {
-                WebExtensionLines(lines: status, empty: "", scheme: scheme)
-            }
-            switch log {
-            case .notRecorded?:
-                WebExtensionLines(
-                    lines: [],
-                    empty: String(localized: "Install this extension again to record its errors here."),
-                    scheme: scheme
-                )
-            case .unavailable?:
-                WebExtensionLines(
-                    lines: [],
-                    empty: String(localized: "Couldn\u{2019}t read the errors just now. Make sure the extension is on, then open this page again."),
-                    scheme: scheme
-                )
-            default:
-                WebExtensionLines(lines: lines, empty: String(localized: "No errors so far."), scheme: scheme)
-            }
-            if case .entries(let entries)? = log, !entries.isEmpty {
-                Button {
-                    Task {
-                        await host.clearErrorLog(for: id)
-                        log = await host.errorLog(for: id)
-                    }
-                } label: {
-                    Text("Clear errors")
-                        .zenFont(14, weight: .medium, design: .rounded)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
+            Button {
+                withAnimation(.snappy) { isOpen.toggle() }
+            } label: {
+                HStack {
+                    Text(isOpen ? "Hide errors" : "Show errors")
+                        .zenFont(16, weight: .medium, design: .rounded)
+                        .foregroundStyle(Palette.ink(scheme))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink(scheme).opacity(0.3))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 54)
+                .contentShape(Rectangle())
+                .liftCard(scheme)
+            }
+            .buttonStyle(.plain)
+            if isOpen {
+                details
             }
         }
-        .task(id: "\(id.uuidString)-\(host.state.actionRevision)") {
+        .task(id: "\(id.uuidString)-\(host.state.actionRevision)-\(isOpen)") {
+            guard isOpen else { return }
             log = await host.errorLog(for: id)
+        }
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        let status = host.statusLines(for: id)
+        if !status.isEmpty {
+            WebExtensionLines(lines: status, empty: "", scheme: scheme)
+        }
+        switch log {
+        case .notRecorded?:
+            WebExtensionLines(
+                lines: [],
+                empty: String(localized: "Install this extension again to record its errors here."),
+                scheme: scheme
+            )
+        case .unavailable?:
+            WebExtensionLines(
+                lines: [],
+                empty: String(localized: "Couldn\u{2019}t read the errors just now. Make sure the extension is on, then open this page again."),
+                scheme: scheme
+            )
+        default:
+            WebExtensionLines(lines: lines, empty: String(localized: "No errors so far."), scheme: scheme)
+        }
+        if case .entries(let entries)? = log, !entries.isEmpty {
+            Button {
+                Task {
+                    await host.clearErrorLog(for: id)
+                    log = await host.errorLog(for: id)
+                }
+            } label: {
+                Text("Clear errors")
+                    .zenFont(14, weight: .medium, design: .rounded)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            }
         }
     }
 

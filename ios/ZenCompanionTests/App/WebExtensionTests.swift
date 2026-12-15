@@ -239,6 +239,42 @@ final class WebExtensionTests: XCTestCase {
     }
 
     @MainActor
+    func testPopupSizeDefaultsToFitAndOlderListsStillLoad() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ext-popup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WebExtensionStore(directory: folder.appendingPathComponent("store"))
+        let package = folder.appendingPathComponent("package.zip")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try zip.write(to: package)
+        let id = UUID()
+        let item = InstalledWebExtension(
+            id: id, name: "Sample", version: "1.0", enabled: true, runsInPrivateTabs: false,
+            installedAt: Date(), updatedAt: Date(), sourceURL: nil, sourceName: "sample.zip",
+            packageName: "\(id.uuidString).zip", identity: "name:Sample",
+            grantedPermissions: [], grantedMatchPatterns: []
+        )
+        try store.add(item, package: package)
+        XCTAssertEqual(store.item(id)?.popupFit, .fit)
+        store.setPopupSize(.designed, for: id)
+        XCTAssertEqual(store.item(id)?.popupSize, "designed")
+        XCTAssertEqual(WebExtensionStore(directory: folder.appendingPathComponent("store")).item(id)?.popupFit, .designed)
+        store.setPopupSize(.fit, for: id)
+        XCTAssertNil(store.item(id)?.popupSize, "the default isn't stored")
+
+        // A list saved before the setting existed, and one with a value
+        // from a later version.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: Any])
+        old["popupSize"] = nil
+        let older = try XCTUnwrap(JSONDecoder().decode(
+            InstalledWebExtension.self, from: JSONSerialization.data(withJSONObject: old)
+        ))
+        XCTAssertEqual(older.popupFit, .fit)
+        old["popupSize"] = "someday"
+        let newer = try JSONDecoder().decode(InstalledWebExtension.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(newer.popupFit, .fit)
+    }
+
+    @MainActor
     func testAnArchiveInstallBecomesAFolderWithTheSameID() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ext-adopt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
