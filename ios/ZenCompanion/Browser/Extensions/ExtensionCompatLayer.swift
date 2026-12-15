@@ -245,6 +245,63 @@ enum ExtensionCompatLayer {
             note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
           }
         } catch (e) {}
+        // Picks from an extension's own suggestion list: what the page's
+        // top layer looks like when the pick arrives (some extensions only
+        // trust a pick while their list is the topmost, visible popover),
+        // and what the extension then asks its background page.
+        try {
+          var watched = function (type) { return typeof type === "string" && /AUTOFILL|_ACTION$/.test(type); };
+          var topLayer = function () {
+            try {
+              var parts = [];
+              Array.prototype.slice.call(document.querySelectorAll(":popover-open")).forEach(function (element) {
+                var style = getComputedStyle(element);
+                parts.push(element.tagName.toLowerCase().slice(0, 40) + " (opacity " + style.opacity + ", " + style.visibility + ", filter " + style.filter + ", blend " + style.mixBlendMode + ")");
+              });
+              return ("popover" in HTMLElement.prototype ? "" : "no popover support; ") + "open popovers, topmost last: " + (parts.join(", ") || "none") + "; modals " + document.querySelectorAll(":modal").length;
+            } catch (e) { return "top layer unreadable: " + e.message; }
+          };
+          var connect = api.runtime.connect;
+          if (typeof connect === "function" && !connect.__zbrowserContent) {
+            var watchedConnect = function () {
+              var port = connect.apply(api.runtime, arguments);
+              try {
+                port.onMessage.addListener(function (message) {
+                  try {
+                    var inner = message && message.payload && message.payload.type;
+                    if (watched(inner)) note("pick " + inner.slice(0, 60) + " arrived on " + location.host + "; " + topLayer());
+                  } catch (e) {}
+                });
+              } catch (e) {}
+              return port;
+            };
+            watchedConnect.__zbrowserContent = true;
+            api.runtime.connect = watchedConnect;
+          }
+          var send = api.runtime.sendMessage;
+          if (!send.__zbrowserContent) {
+            var watchedSend = function (message) {
+              var result = send.apply(api.runtime, arguments);
+              try {
+                var kind = message && typeof message === "object" ? message.type : undefined;
+                if (watched(kind) && result && typeof result.then === "function") {
+                  kind = kind.slice(0, 60);
+                  result.then(function (answer) {
+                    var shape = answer && typeof answer === "object"
+                      ? "{" + Object.keys(answer).slice(0, 8).join(", ") + "}" + (answer.error ? " error " + String(answer.error).slice(0, 80) : "")
+                      : String(answer);
+                    note("sent " + kind + " from " + location.host + "; answer " + shape);
+                  }, function (error) {
+                    note("sent " + kind + " from " + location.host + "; failed: " + String(error && error.message || error).slice(0, 120));
+                  });
+                }
+              } catch (e) {}
+              return result;
+            };
+            watchedSend.__zbrowserContent = true;
+            api.runtime.sendMessage = watchedSend;
+          }
+        } catch (e) {}
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
@@ -1115,7 +1172,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && notesCount < 40) {
+                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent) /.test(message.__zbrowserNote))) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
@@ -1125,7 +1182,7 @@ enum ExtensionCompatLayer {
               try {
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? message.type.slice(0, 60) : typeof message;
-                if (!arrived[kind] && arrivedCount < 12) {
+                if (!arrived[kind] && (arrivedCount < 12 || /AUTOFILL/.test(kind))) {
                   arrived[kind] = true;
                   arrivedCount++;
                   var from = String((sender && sender.url) || "?").replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 80);
