@@ -401,6 +401,49 @@ enum ExtensionCompatLayer {
         });
       } catch (e) {}
     })();
+    // Added by Z-Browser: when a content script cancels a touch's
+    // pointerdown (an autofill icon in a field does, to open its list),
+    // other browsers send no mousedown or mouseup for that tap. Safari on
+    // iOS still sends them a moment later, and the extension's own "tapped
+    // outside the list" check then closes what the tap just opened. Those
+    // two are held back here. This world's preventDefault only sees the
+    // extension's own calls, so a website's taps are never touched.
+    (function () {
+      try {
+        var g = typeof globalThis !== "undefined" ? globalThis : self;
+        if (g.__zbrowserTapFix || typeof window === "undefined" || typeof Event === "undefined") return;
+        g.__zbrowserTapFix = true;
+        var api = g.browser || g.chrome;
+        var cancelled = null, held = 0;
+        var original = Event.prototype.preventDefault;
+        if (typeof original !== "function") return;
+        Event.prototype.preventDefault = function () {
+          try {
+            if (this.type === "pointerdown" && this.pointerType && this.pointerType !== "mouse") {
+              cancelled = { at: Date.now(), x: this.clientX, y: this.clientY, left: 2 };
+            }
+          } catch (e) {}
+          return original.apply(this, arguments);
+        };
+        var hold = function (event) {
+          try {
+            if (!cancelled) return;
+            if (Date.now() - cancelled.at > 1000) { cancelled = null; return; }
+            if (Math.abs(event.clientX - cancelled.x) > 30 || Math.abs(event.clientY - cancelled.y) > 30) return;
+            event.stopImmediatePropagation();
+            cancelled.left--;
+            if (cancelled.left <= 0) cancelled = null;
+            if (held < 4 && api && api.runtime && typeof api.runtime.sendMessage === "function") {
+              held++;
+              var sent = api.runtime.sendMessage({ __zbrowserNote: "held back " + event.type + " " + held + " on " + location.host + " after the extension handled the tap" });
+              if (sent && typeof sent.catch === "function") sent.catch(function () {});
+            }
+          } catch (e) {}
+        };
+        window.addEventListener("mousedown", hold, true);
+        window.addEventListener("mouseup", hold, true);
+      } catch (e) {}
+    })();
     // Added by Z-Browser: a backup route for messages the background page
     // sends to this frame with tabs.sendMessage. WebKit can report such a
     // message as sent without ever delivering it; the background also sends
@@ -1344,7 +1387,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relayed) /.test(message.__zbrowserNote))) {
+                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relayed|held) /.test(message.__zbrowserNote))) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
