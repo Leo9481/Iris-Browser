@@ -304,7 +304,9 @@ enum ExtensionCompatLayer {
                     note("pick " + inner.slice(0, 60) + " arrived " + how + " on " + location.host + "; " + topLayer());
                     if (/AUTOFILL/.test(inner)) afterPick();
                   } else if (watched(kind)) {
-                    note("got " + kind.slice(0, 60) + " " + how + " on " + location.host);
+                    var isPick = /^AUTOFILL_ACTION/.test(kind);
+                    note("got " + kind.slice(0, 60) + " " + how + " on " + location.host + (isPick ? "; " + topLayer() : ""));
+                    if (isPick) afterPick();
                   }
                 } catch (e) {}
               });
@@ -397,6 +399,92 @@ enum ExtensionCompatLayer {
             note("posted on " + location.host + ": " + data.type.slice(0, 60));
           } catch (e) {}
         });
+      } catch (e) {}
+    })();
+    // Added by Z-Browser: a backup route for messages the background page
+    // sends to this frame with tabs.sendMessage. WebKit can report such a
+    // message as sent without ever delivering it; the background also sends
+    // a copy over a port this frame keeps open, and if WebKit's own delivery
+    // hasn't arrived shortly after, the copy goes to the extension's
+    // listeners instead.
+    (function () {
+      try {
+        var g = typeof globalThis !== "undefined" ? globalThis : self;
+        if (g.__zbrowserRelayPage) return;
+        var api = g.browser || g.chrome;
+        if (!api || !api.runtime || typeof api.runtime.connect !== "function") return;
+        g.__zbrowserRelayPage = true;
+        var put = function (target, name, value) {
+          try { Object.defineProperty(target, name, { value: value, configurable: true, writable: true, enumerable: true }); } catch (e) {}
+          try { if (target[name] !== value) target[name] = value; } catch (e) {}
+          return target[name] === value;
+        };
+        var listeners = [], delivered = {};
+        var runtimes = [];
+        [g.browser, g.chrome].forEach(function (candidate) {
+          if (candidate && candidate.runtime && runtimes.indexOf(candidate.runtime) < 0) runtimes.push(candidate.runtime);
+        });
+        runtimes.forEach(function (runtime) {
+          var event = runtime.onMessage;
+          if (!event || typeof event.addListener !== "function") return;
+          try {
+            event.addListener(function (message) {
+              if (message && typeof message === "object" && typeof message.__zbrowserRelayId === "string") delivered[message.__zbrowserRelayId] = true;
+              return undefined;
+            });
+          } catch (e) {}
+          var add = event.addListener, remove = event.removeListener;
+          if (add.__zbrowserRelay) return;
+          var watchedAdd = function (listener) {
+            if (typeof listener === "function" && listeners.indexOf(listener) < 0) listeners.push(listener);
+            return add.apply(event, arguments);
+          };
+          watchedAdd.__zbrowserRelay = true;
+          put(event, "addListener", watchedAdd);
+          if (typeof remove === "function") {
+            put(event, "removeListener", function (listener) {
+              var index = listeners.indexOf(listener);
+              if (index >= 0) listeners.splice(index, 1);
+              return remove.apply(event, arguments);
+            });
+          }
+        });
+        var relayed = 0, reconnects = 0;
+        var open = function () {
+          var port;
+          try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { return; }
+          port.onMessage.addListener(function (packet) {
+            try {
+              if (!packet || typeof packet.__zbrowserRelay !== "string") return;
+              var id = packet.__zbrowserRelay, message = packet.message;
+              setTimeout(function () {
+                if (delivered[id]) { delete delivered[id]; return; }
+                delivered[id] = true;
+                var kind = message && typeof message.type === "string" ? message.type.slice(0, 60) : typeof message;
+                if (relayed < 20) {
+                  relayed++;
+                  try {
+                    var sent = api.runtime.sendMessage({ __zbrowserNote: "relayed " + kind + " on " + location.host + " (WebKit didn't deliver it), to " + listeners.length + " listeners" });
+                    if (sent && typeof sent.catch === "function") sent.catch(function () {});
+                  } catch (e) {}
+                }
+                var sender = { id: api.runtime.id };
+                listeners.slice().forEach(function (listener) {
+                  try {
+                    var answer = listener(message, sender, function () {});
+                    if (answer && typeof answer.catch === "function") answer.catch(function () {});
+                  } catch (e) {}
+                });
+              }, 300);
+            } catch (e) {}
+          });
+          try {
+            port.onDisconnect.addListener(function () {
+              if (reconnects < 5) { reconnects++; setTimeout(open, 1000); }
+            });
+          } catch (e) {}
+        };
+        open();
       } catch (e) {}
     })();
     """#
@@ -1256,7 +1344,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error) /.test(message.__zbrowserNote))) {
+                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relayed) /.test(message.__zbrowserNote))) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
@@ -1289,7 +1377,7 @@ enum ExtensionCompatLayer {
                   var where = String(sender.url || "?").replace(/^[a-z-]+:\/\/[^\/]+/, "").replace(/[?#].*$/, "").slice(0, 60)
                     + " (tab " + (sender.tab && sender.tab.id != null ? sender.tab.id : "none")
                     + ", frame " + (sender.frameId != null ? sender.frameId : "?") + ")";
-                  if (portsNoted < 16) {
+                  if (portsNoted < 16 && port.name !== "__zbrowser-relay") {
                     portsNoted++;
                     report("background: port \"" + String(port.name || "").slice(0, 60) + "\" opened from " + where);
                   }
@@ -1305,6 +1393,80 @@ enum ExtensionCompatLayer {
                       report("background: port message " + kind + inner + " from " + where + target);
                     } catch (e) {}
                   });
+                } catch (e) {}
+              });
+            }
+          } catch (e) {}
+          // The background half of the content scripts' backup route: each
+          // tabs.sendMessage also goes, tagged, over the target frames'
+          // relay ports, and what WebKit answers is noted.
+          try {
+            if (!g.__zbrowserRelay && runtime.onConnect && typeof runtime.onConnect.addListener === "function") {
+              g.__zbrowserRelay = true;
+              var relayPorts = [];
+              runtime.onConnect.addListener(function (port) {
+                try {
+                  if (!port || port.name !== "__zbrowser-relay") return;
+                  var sender = port.sender || {};
+                  var entry = { port: port, tab: sender.tab ? sender.tab.id : null, frame: sender.frameId };
+                  relayPorts.push(entry);
+                  port.onDisconnect.addListener(function () {
+                    var index = relayPorts.indexOf(entry);
+                    if (index >= 0) relayPorts.splice(index, 1);
+                  });
+                } catch (e) {}
+              });
+              var relayCount = 0, sendsNoted = 0;
+              var wrapTabsSend = function (orig, owner) {
+                var wrapped = function (tabId, message, options) {
+                  var args = Array.prototype.slice.call(arguments);
+                  var id = null;
+                  try {
+                    if (typeof tabId === "number" && message && typeof message === "object" && !Array.isArray(message)
+                        && Object.getPrototypeOf(message) === Object.prototype) {
+                      id = "r" + Date.now().toString(36) + "-" + (++relayCount);
+                      var tagged = {};
+                      for (var key in message) if (Object.prototype.hasOwnProperty.call(message, key)) tagged[key] = message[key];
+                      tagged.__zbrowserRelayId = id;
+                      args[1] = tagged;
+                    }
+                  } catch (e) { id = null; args[1] = message; }
+                  var result = orig.apply(this && this !== g ? this : owner, args);
+                  try {
+                    var frameId = options && typeof options === "object" && options.frameId != null ? options.frameId : null;
+                    var targets = id === null ? [] : relayPorts.filter(function (entry) {
+                      return entry.tab === tabId && (frameId === null || entry.frame === frameId);
+                    });
+                    targets.forEach(function (entry) {
+                      try { entry.port.postMessage({ __zbrowserRelay: id, message: args[1] }); } catch (e) {}
+                    });
+                    var kind = message && typeof message.type === "string" ? message.type.slice(0, 50) : typeof message;
+                    var label = "background tabs.sendMessage " + kind + " to tab " + tabId + ", frame " + (frameId === null ? "all" : frameId)
+                      + " (" + targets.length + " backup port" + (targets.length === 1 ? "" : "s") + " of " + relayPorts.length + ")";
+                    if (sendsNoted < 30 && result && typeof result.then === "function") {
+                      sendsNoted++;
+                      result.then(function (answer) {
+                        var shape = answer && typeof answer === "object" ? "{" + Object.keys(answer).slice(0, 6).join(", ") + "}" : String(answer);
+                        report(label + ": answer " + shape);
+                      }, function (error) {
+                        report(label + ": failed: " + String(error && error.message || error).slice(0, 120));
+                      });
+                    }
+                  } catch (e) {}
+                  return result;
+                };
+                wrapped.__zbrowserRelay = true;
+                return wrapped;
+              };
+              [g.browser, g.chrome].forEach(function (candidate) {
+                try {
+                  var tabs = candidate && candidate.tabs;
+                  if (!tabs || typeof tabs.sendMessage !== "function" || tabs.sendMessage.__zbrowserRelay) return;
+                  defineOn(tabs, "sendMessage", wrapTabsSend(tabs.sendMessage, tabs));
+                  var proto = Object.getPrototypeOf(tabs);
+                  if (proto && proto !== Object.prototype && typeof proto.sendMessage === "function" && !proto.sendMessage.__zbrowserRelay) {
+                    defineOn(proto, "sendMessage", wrapTabsSend(proto.sendMessage, tabs));
+                  }
                 } catch (e) {}
               });
             }
