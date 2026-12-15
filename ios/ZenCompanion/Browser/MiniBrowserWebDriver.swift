@@ -166,6 +166,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        // Real taps on links, which tell a tapped link's window from an ad's.
+        configuration.userContentController.add(
+            LinkTaps.Handler(model: model),
+            contentWorld: LinkTaps.world,
+            name: LinkTaps.handlerName
+        )
+        LinkTaps.addScript(to: configuration.userContentController)
         BackFlash.addScript(to: configuration.userContentController)
         BackgroundPlayback.addScript(to: configuration.userContentController)
         // YouTube's own player in fullscreen, not the system's.
@@ -194,6 +201,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: PageMedia.handlerName
         )
         PageMedia.addScript(to: configuration.userContentController)
+        // The cookie banner script for frames from another origin, which ask
+        // for it (see `ConsentFrames`).
+        configuration.userContentController.add(
+            ConsentFrames.Handler(),
+            contentWorld: ConsentFrames.world,
+            name: ConsentFrames.handlerName
+        )
         // Where a player loads from, on a site that skips the VPN.
         configuration.userContentController.add(
             VPNSkipHosts.Handler(model: model),
@@ -272,28 +286,60 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
             return nil
         }
-        // A web address an app may claim, from the reader's tap with "Open
-        // links in apps" on: the page still gets its window (an ad by the
-        // lists is already refused above), and if an app takes the address
-        // the window closes again. Taking the window away instead left the
-        // page with nothing from `window.open` ("your browser blocked the
-        // sign-in window"), and a tab of its own couldn't hand a sign-in
-        // back or close itself.
-        let forApp = tappedForApp && ["http", "https"].contains(url?.scheme?.lowercased() ?? "")
-        if !forApp, let url, MainActor.assumeIsolated({ model?.adBlockingApplies ?? true }), PopupBlocking.blocksPopup(
-            linkTapped: navigationAction.navigationType == .linkActivated,
-            from: webView.url,
-            to: url,
-            sized: windowFeatures.width != nil || windowFeatures.height != nil
-        ) {
-            MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
+        let isWeb = ["http", "https"].contains(url?.scheme?.lowercased() ?? "")
+        let sized = MainActor.assumeIsolated {
+            PopupBlocking.isSignInSize(
+                width: windowFeatures.width?.doubleValue,
+                height: windowFeatures.height?.doubleValue,
+                screen: webView.window?.bounds.size ?? webView.bounds.size
+            )
+        }
+        // A link the reader really tapped, one that shows: WebKit calls a
+        // link a script clicks during a tap "activated" too, and that is how
+        // many ads open their windows.
+        let linkTapped = navigationAction.navigationType == .linkActivated && url.map { url in
+            MainActor.assumeIsolated { LinkTaps.isTappedLink(url, taps: model?.linkTaps ?? []) }
+        } ?? false
+        let blocking = MainActor.assumeIsolated { model?.adBlockingApplies ?? true }
+        if let url, blocking, PopupBlocking.blocksPopup(linkTapped: linkTapped, from: webView.url, to: url, sized: sized) {
+            if tappedForApp, isWeb {
+                // "Open links in apps" on and a tap just before (a store's
+                // "open the game" button): an app that claims the address
+                // opens, and anything else stays blocked like any popup.
+                MainActor.assumeIsolated {
+                    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] opened in
+                        guard !opened else { return }
+                        MainActor.assumeIsolated { self?.model?.showBlockedNavigation(to: url, popup: true) }
+                    }
+                }
+            } else {
+                MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: true) }
+            }
             return nil
         }
+        // A web address an app may claim, from the reader's tap with "Open
+        // links in apps" on, that the rules above let open: the page still
+        // gets its window, and if an app takes the address the window
+        // closes again. Taking the window away instead left the page with
+        // nothing from `window.open` ("your browser blocked the sign-in
+        // window"), and a tab of its own couldn't hand a sign-in back or
+        // close itself.
+        let forApp = tappedForApp && isWeb
+        // A script's window: not a tapped link, not sized like a sign-in,
+        // not to a sign-in page. One that opens blank is sent somewhere
+        // later, and its first page is checked when it comes.
+        let scriptWindow = blocking && !linkTapped && !sized && !(url.map(PopupBlocking.isSignInPage) ?? false)
+        let opensBlank = scriptWindow
+            && (url == nil || url?.absoluteString.isEmpty == true || url?.absoluteString == "about:blank")
         return MainActor.assumeIsolated {
             if let model, let host = model.host {
+                if scriptWindow { model.scriptWindowOpenedAt = CACurrentMediaTime() }
                 // A real window: the page keeps its `window.opener`, and a
                 // blank popup can still be given its address afterwards.
                 let popup = host.openPopup(from: model, url: url, configuration: configuration)
+                if opensBlank, let popupModel = (popup?.uiDelegate as? MiniBrowserWebDriver)?.model {
+                    popupModel.popupOpenedBlank = true
+                }
                 if forApp, let url, let popup {
                     UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak popup] opened in
                         guard opened else { return }
@@ -570,6 +616,17 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             MainActor.assumeIsolated { model.host?.popupWasBlocked(model, url: url) }
             return
         }
+        // A script's window that opened blank: its first page gets the rule
+        // a window that opens with its address gets, off the opener's site.
+        if navigationAction.targetFrame?.isMainFrame ?? true,
+           let url = navigationAction.request.url,
+           let model, MainActor.assumeIsolated({ model.popupOpenedBlank }),
+           let opener = MainActor.assumeIsolated({ model.popupOpenerHost }), !opener.isEmpty,
+           PopupBlocking.blocksPopup(linkTapped: false, from: URL(string: "https://\(opener)/"), to: url, sized: false) {
+            decisionHandler(.cancel, preferences)
+            MainActor.assumeIsolated { model.host?.popupWasBlocked(model, url: url) }
+            return
+        }
         if navigationAction.targetFrame?.isMainFrame ?? true,
            navigationAction.navigationType == .other,
            let url = navigationAction.request.url,
@@ -585,7 +642,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                navigationInFlight: navigationInFlight,
                pageFinishedAt: pageFinishedAt,
                lastTouchAt: (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0,
-               appLoadAt: MainActor.assumeIsolated { model?.appLoadAt ?? 0 }
+               appLoadAt: MainActor.assumeIsolated { model?.appLoadAt ?? 0 },
+               afterScriptWindow: CACurrentMediaTime() - MainActor.assumeIsolated { model?.scriptWindowOpenedAt ?? 0 }
+                   < PopupBlocking.tabUnderTime
            ) {
             MainActor.assumeIsolated { model?.showBlockedNavigation(to: url, popup: false) }
             decisionHandler(.cancel, preferences)
@@ -1030,7 +1089,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // A popup's first web page is on screen: from here it's a page like
         // any other. A blank window it opened with doesn't count.
         if let scheme = webView.url?.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            MainActor.assumeIsolated { model?.popupOpenerHost = nil }
+            MainActor.assumeIsolated {
+                model?.popupOpenerHost = nil
+                model?.popupOpenedBlank = false
+            }
         }
         // A new document has no player in fullscreen, and no passkey request
         // of the old one waiting in the keyboard bar.

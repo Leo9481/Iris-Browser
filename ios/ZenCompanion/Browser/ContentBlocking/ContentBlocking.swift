@@ -215,6 +215,61 @@ func consentScriptSource(bundle: String, skip: Set<String>) -> String {
     """
 }
 
+/// The cookie banner script's place in frames. The bundle is half a
+/// megabyte that builds its whole rule table wherever it runs, then checks
+/// the page again and again for about ten seconds, reading all its text each
+/// time. In every frame that cost repeats per document, and a page that
+/// keeps loading frames of its own (an app's views, a benchmark's test pages)
+/// ran out of memory with it.
+///
+/// So the bundle goes into the main frame only. Frames get a few lines that
+/// ask for it only when they come from another origin than the page: consent
+/// banners in frames are the consent provider's own pages, on its own
+/// address or a subdomain of the site's, never on the page's own origin.
+/// The app then runs the bundle in that frame, in the page's world, as the
+/// frame script did before.
+enum ConsentFrames {
+    static let handlerName = "zbConsentFrame"
+    @MainActor static var world: WKContentWorld { .defaultClient }
+
+    /// The frame script: in the app's own world, so a page can't ask for it.
+    static let loader = """
+    (function () {
+      if (window.top === window) return;
+      var top = null;
+      try {
+        var a = location.ancestorOrigins;
+        if (a && a.length) top = a[a.length - 1];
+      } catch (e) {}
+      if (top === location.origin) return;
+      try { window.webkit.messageHandlers.\(handlerName).postMessage(1); } catch (e) {}
+    })();
+    """
+
+    /// The user scripts for the cookie banner script: the bundle for the main
+    /// frame and the loader for frames.
+    @MainActor static func userScripts(source: String) -> [WKUserScript] {
+        [
+            WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page),
+            WKUserScript(source: loader, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world),
+        ]
+    }
+
+    /// Runs the bundle in the frame that asked. Holds nothing: the web view
+    /// comes with the message.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated {
+                guard !message.frameInfo.isMainFrame,
+                      let webView = message.webView,
+                      let source = ContentBlocker.shared.frameConsentSource()
+                else { return }
+                webView.evaluateJavaScript(source, in: message.frameInfo, in: .page, completionHandler: nil)
+            }
+        }
+    }
+}
+
 /// What one web view should have: which compiled rule lists (by identifier,
 /// so a weekly refresh counts as a change), and which sites the cookie banner
 /// script skips (nil: no script at all).
@@ -241,6 +296,8 @@ final class ContentBlocker {
     @ObservationIgnored private var lists: [FilterList: BlockList] = [:]
     @ObservationIgnored private var ruleLists: [BlockCategory: [WKContentRuleList]] = [:]
     @ObservationIgnored private var consentBundle: String?
+    /// The wrapped bundle last put on a web view, for frames that ask for it.
+    @ObservationIgnored private var consentSource: (skip: Set<String>, source: String)?
     @ObservationIgnored private let preferences: PreferencesStoring
     @ObservationIgnored private var started = false
 
@@ -393,13 +450,8 @@ final class ContentBlocker {
             Self.liftedScripts.setObject(lifted as NSArray, forKey: controller)
         }
         controller.removeAllUserScripts()
-        if let skip = configuration.consentSkip, let consentBundle {
-            controller.addUserScript(WKUserScript(
-                source: consentScriptSource(bundle: consentBundle, skip: skip),
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false,
-                in: .page
-            ))
+        if let skip = configuration.consentSkip, let source = consentSource(skip: skip) {
+            ConsentFrames.userScripts(source: source).forEach { controller.addUserScript($0) }
         }
     }
 
@@ -411,6 +463,22 @@ final class ContentBlocker {
             for script in lifted { controller.addUserScript(script) }
         }
         Self.liftedScripts.removeObject(forKey: controller)
+    }
+
+    /// The wrapped bundle for `skip`, built once rather than per page.
+    private func consentSource(skip: Set<String>) -> String? {
+        guard let consentBundle else { return nil }
+        if let consentSource, consentSource.skip == skip { return consentSource.source }
+        let source = consentScriptSource(bundle: consentBundle, skip: skip)
+        consentSource = (skip, source)
+        return source
+    }
+
+    /// The bundle for a frame that asked for it, while cookie banners are
+    /// handled; nil otherwise.
+    func frameConsentSource() -> String? {
+        guard settings.isOn(.cookieBanners) else { return nil }
+        return consentSource(skip: settings.cookieBannerSitesOff)
     }
 
     // MARK: - Lists

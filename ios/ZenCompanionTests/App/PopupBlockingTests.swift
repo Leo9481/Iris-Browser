@@ -88,4 +88,67 @@ final class PopupBlockingTests: XCTestCase {
         let fakeCallback = URL(string: "https://www.shop.example/cb?code=1&state=2")!
         XCTAssertTrue(blocksRedirect(from: fakeCallback, to: spam))
     }
+
+    // MARK: - Real taps on links
+
+    func testAWindowCountsAsATappedLinkOnlyForTheLinkTapped() {
+        let now = CACurrentMediaTime()
+        let link = URL(string: "https://news.example/story?id=4#top")!
+        let taps = [(url: link, at: now - 0.2)]
+        // The same address, its # part aside, and any case in the host.
+        XCTAssertTrue(LinkTaps.isTappedLink(URL(string: "https://NEWS.example/story?id=4")!, taps: taps, now: now))
+        // An ad's window that rides on the same tap.
+        XCTAssertFalse(LinkTaps.isTappedLink(URL(string: "https://ad.example/")!, taps: taps, now: now))
+        XCTAssertFalse(LinkTaps.isTappedLink(URL(string: "https://news.example/story?id=5")!, taps: taps, now: now))
+        XCTAssertFalse(LinkTaps.isTappedLink(URL(string: "http://news.example/story?id=4")!, taps: taps, now: now))
+        // Too long ago, or no tap at all.
+        XCTAssertFalse(LinkTaps.isTappedLink(link, taps: [(url: link, at: now - 5)], now: now))
+        XCTAssertFalse(LinkTaps.isTappedLink(link, taps: [], now: now))
+    }
+
+    func testALinkThePageRewritesAsItIsTappedStillCounts() {
+        let now = CACurrentMediaTime()
+        let shop = URL(string: "https://shop.example/item")!
+        let counted = URL(string: "https://redirect.example/out?u=shop")!
+        let taps = [(url: shop, at: now - 0.1), (url: counted, at: now - 0.1)]
+        XCTAssertTrue(LinkTaps.isTappedLink(counted, taps: taps, now: now))
+        XCTAssertTrue(LinkTaps.isTappedLink(shop, taps: taps, now: now))
+    }
+
+    func testAScriptsWindowToAnotherSiteIsBlockedEvenWithATap() {
+        // WebKit calls a link a script clicks "activated"; without a real tap
+        // on that link it is a script's window.
+        let ad = URL(string: "https://track.ads.example/click")!
+        let tapped = LinkTaps.isTappedLink(ad, taps: [(url: URL(string: "https://www.shop.example/next")!, at: CACurrentMediaTime())])
+        XCTAssertFalse(tapped)
+        XCTAssertTrue(PopupBlocking.blocksPopup(linkTapped: tapped, from: site, to: ad, sized: false))
+        XCTAssertFalse(PopupBlocking.blocksPopup(linkTapped: true, from: site, to: ad, sized: false))
+    }
+
+    func testOnlyAWindowSizedLikeASignInCountsAsSized() {
+        let phone = CGSize(width: 393, height: 852)
+        // Sign-in and payment windows ask for a window of their own size.
+        XCTAssertTrue(PopupBlocking.isSignInSize(width: 500, height: 600, screen: phone))
+        XCTAssertTrue(PopupBlocking.isSignInSize(width: 450, height: nil, screen: phone))
+        // No size, a popunder's speck, the whole screen, a made-up size.
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: nil, height: nil, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 5, height: 5, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 393, height: 852, screen: phone))
+        XCTAssertFalse(PopupBlocking.isSignInSize(width: 99999, height: 99999, screen: phone))
+    }
+
+    func testAMoveRightAfterAScriptsWindowIsBlockedEvenWithATap() {
+        let now = CACurrentMediaTime()
+        let ad = URL(string: "https://ads.example.net/landing")!
+        func blocks(afterScriptWindow: Bool) -> Bool {
+            PopupBlocking.blocksRedirect(
+                from: site, to: ad, returning: false, inWindow: false,
+                navigationInFlight: false, pageFinishedAt: now - 60,
+                lastTouchAt: now - 0.5, appLoadAt: now - 120,
+                afterScriptWindow: afterScriptWindow
+            )
+        }
+        XCTAssertFalse(blocks(afterScriptWindow: false))
+        XCTAssertTrue(blocks(afterScriptWindow: true))
+    }
 }

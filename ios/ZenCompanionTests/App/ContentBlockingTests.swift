@@ -278,6 +278,21 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertTrue(script.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("})();"))
     }
 
+    func testCookieBannerBundleRunsInTheMainFrameOnly() {
+        let scripts = ConsentFrames.userScripts(source: "BUNDLE();")
+        XCTAssertEqual(scripts.count, 2)
+        // The bundle: main frame, page world.
+        XCTAssertTrue(scripts[0].isForMainFrameOnly)
+        XCTAssertEqual(scripts[0].source, "BUNDLE();")
+        // Frames get only the loader, which asks for the bundle from another
+        // origin than the page and leaves the page's own frames alone.
+        XCTAssertFalse(scripts[1].isForMainFrameOnly)
+        XCTAssertFalse(scripts[1].source.contains("BUNDLE"))
+        XCTAssertTrue(scripts[1].source.contains("messageHandlers.\(ConsentFrames.handlerName)"))
+        XCTAssertTrue(scripts[1].source.contains("if (top === location.origin) return;"))
+        XCTAssertLessThan(scripts[1].source.utf8.count, 1_000)
+    }
+
     func testCaptionUsesTheListDate() {
         XCTAssertEqual(FilterListUpdates.displayDate("24 Oct 2026 21:50 UTC"), "24 Oct 2026")
         XCTAssertNil(FilterListUpdates.displayDate("soon"))
