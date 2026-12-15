@@ -163,32 +163,57 @@ enum LinkTaps {
       var tell = function (href) {
         try { window.webkit.messageHandlers.\(handlerName).postMessage(String(href)); } catch (e) {}
       };
-      var tapped = null, sent = '';
+      // The link under an event: the whole path, since a link inside a web
+      // component's shadow tree shows up at the document as the component.
+      var linkOf = function (event) {
+        var path = event.composedPath ? event.composedPath() : [event.target];
+        for (var i = 0; i < path.length; i++) {
+          var node = path[i];
+          if (node && (node.tagName === 'A' || node.tagName === 'AREA') && node.hasAttribute('href')) return node;
+        }
+        return null;
+      };
+      var opensWindow = function (target) {
+        return !!target && !/^_(self|parent|top)$/i.test(target);
+      };
+      // The link as it was when the finger came down, before the page's
+      // own handlers could touch it: an ad turns the tapped link into one
+      // to the ad, in a new tab, and sends this tab on to the link itself.
+      var touched = null;
+      window.addEventListener('pointerdown', function (event) {
+        touched = null;
+        try {
+          if (!event.isTrusted) return;
+          var link = linkOf(event);
+          if (link) touched = { link: link, href: String(link.href), target: link.target || '' };
+        } catch (e) {}
+      }, true);
+      var tapped = null;
       document.addEventListener('click', function (event) {
         tapped = null;
         try {
           if (!event.isTrusted) return;
-          // The whole path: a link inside a web component's shadow tree
-          // shows up at the document as the component itself.
-          var path = event.composedPath ? event.composedPath() : [event.target];
-          var link = null;
-          for (var i = 0; i < path.length && !link; i++) {
-            var node = path[i];
-            if (node && (node.tagName === 'A' || node.tagName === 'AREA') && node.hasAttribute('href')) link = node;
-          }
+          var link = linkOf(event);
           if (!link || (link.tagName === 'A' && !shows(link))) return;
-          tapped = link;
-          sent = String(link.href);
-          tell(sent);
+          var first = touched && touched.link === link ? touched : { link: link, href: String(link.href), target: link.target || '' };
+          tell(first.href);
+          // A link that opened a new tab to begin with may get another
+          // address as it's tapped (a redirect that counts the click): it
+          // counts too, once the page's handlers have run.
+          if (opensWindow(first.target)) {
+            tapped = first;
+            if (String(link.href) !== first.href && opensWindow(link.target)) tell(link.href);
+          }
         } catch (e) {}
       }, true);
-      // Once the page's own handlers have run: one may have changed the
-      // address (a redirect for counting the click).
       window.addEventListener('click', function (event) {
         try {
-          if (tapped && event.isTrusted && String(tapped.href) !== sent) tell(tapped.href);
+          if (tapped && event.isTrusted && opensWindow(tapped.link.target) && String(tapped.link.href) !== tapped.href) {
+            tell(tapped.link.href);
+          }
         } catch (e) {}
         tapped = null;
+        touched = null;
       }, false);
     })();
     """
