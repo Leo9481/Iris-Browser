@@ -414,13 +414,19 @@ enum ExtensionCompatLayer {
         if (g.__zbrowserTapFix || typeof window === "undefined" || typeof Event === "undefined") return;
         g.__zbrowserTapFix = true;
         var api = g.browser || g.chrome;
-        var cancelled = null, held = 0;
+        var cancelled = null, held = 0, taps = 0;
         var original = Event.prototype.preventDefault;
         if (typeof original !== "function") return;
         Event.prototype.preventDefault = function () {
           try {
             if (this.type === "pointerdown" && this.pointerType && this.pointerType !== "mouse") {
               cancelled = { at: Date.now(), x: this.clientX, y: this.clientY, left: 2 };
+              if (taps < 6 && api && api.runtime && typeof api.runtime.sendMessage === "function") {
+                taps++;
+                var target = this.target && this.target.tagName ? this.target.tagName.toLowerCase().slice(0, 40) : "?";
+                var told = api.runtime.sendMessage({ __zbrowserNote: "tap " + taps + " on " + location.host + ": the extension handled a touch on " + target });
+                if (told && typeof told.catch === "function") told.catch(function () {});
+              }
             }
           } catch (e) {}
           return original.apply(this, arguments);
@@ -492,10 +498,20 @@ enum ExtensionCompatLayer {
             });
           }
         });
-        var relayed = 0, reconnects = 0;
+        var relayed = 0, reconnects = 0, relayNotes = 0, current = null, checkedAt = 0;
+        var where = (window.top === window ? "page " : "frame ") + location.host;
+        var relayNote = function (text) {
+          if (relayNotes >= 12) return;
+          relayNotes++;
+          try {
+            var sent = api.runtime.sendMessage({ __zbrowserNote: "relay port " + text + " on " + where });
+            if (sent && typeof sent.catch === "function") sent.catch(function () {});
+          } catch (e) {}
+        };
         var open = function () {
           var port;
-          try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { return; }
+          try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { relayNote("couldn't open: " + e.message); return; }
+          current = port;
           port.onMessage.addListener(function (packet) {
             try {
               if (!packet || typeof packet.__zbrowserRelay !== "string") return;
@@ -523,11 +539,48 @@ enum ExtensionCompatLayer {
           });
           try {
             port.onDisconnect.addListener(function () {
-              if (reconnects < 5) { reconnects++; setTimeout(open, 1000); }
+              if (current !== port) return;
+              current = null;
+              relayNote("closed" + (reconnects < 20 ? ", opening it again" : ""));
+              if (reconnects < 20) { reconnects++; setTimeout(open, 500); }
             });
           } catch (e) {}
         };
+        // Asks the background whether it holds this frame's port; one opened
+        // before the background (re)started can be lost without a word.
+        var check = function () {
+          checkedAt = Date.now();
+          try {
+            var asked = send.call(api.runtime, { __zbrowserRelayCheck: true });
+            if (!asked || typeof asked.then !== "function") return;
+            asked.then(function (answer) {
+              if (answer && answer.connected === false && reconnects < 20) {
+                relayNote("unknown to the background, opening it again");
+                reconnects++;
+                var old = current;
+                current = null;
+                try { if (old) old.disconnect(); } catch (e) {}
+                open();
+              }
+            }, function () {});
+          } catch (e) {}
+        };
+        var send = api.runtime.sendMessage;
+        if (typeof send === "function" && !send.__zbrowserRelayCheck) {
+          var checkingSend = function (message) {
+            try {
+              if (!(message && typeof message === "object" && (message.__zbrowserNote || message.__zbrowserRelayCheck)) && Date.now() - checkedAt > 2000) {
+                setTimeout(check, 0);
+              }
+            } catch (e) {}
+            return send.apply(api.runtime, arguments);
+          };
+          checkingSend.__zbrowserRelayCheck = true;
+          checkingSend.__zbrowserContent = send.__zbrowserContent;
+          put(api.runtime, "sendMessage", checkingSend);
+        }
         open();
+        [1000, 4000, 12000].forEach(function (delay) { setTimeout(check, delay); });
       } catch (e) {}
     })();
     """#
@@ -1387,7 +1440,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relayed|held) /.test(message.__zbrowserNote))) {
+                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relay|relayed|held|tap) /.test(message.__zbrowserNote))) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
@@ -1446,18 +1499,38 @@ enum ExtensionCompatLayer {
           try {
             if (!g.__zbrowserRelay && runtime.onConnect && typeof runtime.onConnect.addListener === "function") {
               g.__zbrowserRelay = true;
-              var relayPorts = [];
+              var relayPorts = [], waiting = [], portNotes = 0;
+              var matches = function (entry, tabId, frameId) {
+                return entry.tab === tabId && (frameId === null || entry.frame === frameId);
+              };
               runtime.onConnect.addListener(function (port) {
                 try {
                   if (!port || port.name !== "__zbrowser-relay") return;
                   var sender = port.sender || {};
                   var entry = { port: port, tab: sender.tab ? sender.tab.id : null, frame: sender.frameId };
                   relayPorts.push(entry);
+                  var now = Date.now(), handed = 0;
+                  waiting = waiting.filter(function (item) {
+                    if (now - item.at > 15000) return false;
+                    if (!matches(entry, item.tab, item.frame)) return true;
+                    try { port.postMessage(item.packet); handed++; } catch (e) {}
+                    return item.frame === null;
+                  });
+                  if (portNotes < 12 || handed) {
+                    portNotes++;
+                    report("background: relay port from tab " + entry.tab + ", frame " + entry.frame + " (" + relayPorts.length + " open)"
+                      + (handed ? ", handed it " + handed + " waiting message" + (handed === 1 ? "" : "s") : ""));
+                  }
                   port.onDisconnect.addListener(function () {
                     var index = relayPorts.indexOf(entry);
                     if (index >= 0) relayPorts.splice(index, 1);
                   });
                 } catch (e) {}
+              });
+              runtime.onMessage.addListener(function (message, sender) {
+                if (!message || typeof message !== "object" || message.__zbrowserRelayCheck !== true) return undefined;
+                var tabId = sender && sender.tab ? sender.tab.id : null, frameId = sender && sender.frameId != null ? sender.frameId : null;
+                return Promise.resolve({ connected: relayPorts.some(function (entry) { return entry.tab === tabId && entry.frame === frameId; }) });
               });
               var relayCount = 0, sendsNoted = 0;
               var wrapTabsSend = function (orig, owner) {
@@ -1477,12 +1550,17 @@ enum ExtensionCompatLayer {
                   var result = orig.apply(this && this !== g ? this : owner, args);
                   try {
                     var frameId = options && typeof options === "object" && options.frameId != null ? options.frameId : null;
-                    var targets = id === null ? [] : relayPorts.filter(function (entry) {
-                      return entry.tab === tabId && (frameId === null || entry.frame === frameId);
-                    });
+                    var targets = id === null ? [] : relayPorts.filter(function (entry) { return matches(entry, tabId, frameId); });
+                    var packet = { __zbrowserRelay: id, message: args[1] };
                     targets.forEach(function (entry) {
-                      try { entry.port.postMessage({ __zbrowserRelay: id, message: args[1] }); } catch (e) {}
+                      try { entry.port.postMessage(packet); } catch (e) {}
                     });
+                    // No port for that frame yet: keep the copy a while for
+                    // when one opens.
+                    if (id !== null && (targets.length === 0 || frameId === null)) {
+                      waiting.push({ tab: tabId, frame: frameId, packet: packet, at: Date.now() });
+                      if (waiting.length > 20) waiting.shift();
+                    }
                     var kind = message && typeof message.type === "string" ? message.type.slice(0, 50) : typeof message;
                     var label = "background tabs.sendMessage " + kind + " to tab " + tabId + ", frame " + (frameId === null ? "all" : frameId)
                       + " (" + targets.length + " backup port" + (targets.length === 1 ? "" : "s") + " of " + relayPorts.length + ")";
