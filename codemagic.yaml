@@ -1,0 +1,169 @@
+# Builds the same unsigned .ipa as the GitHub workflow
+# (.github/workflows/ios-unsigned-ipa.yml) on Codemagic's Apple Silicon Macs,
+# for when GitHub's macOS runners are busy. The .ipa only: the unit tests stay
+# on GitHub. Started by hand from Codemagic (no triggering section), so it
+# uses build minutes only when asked to.
+workflows:
+  ios-unsigned-ipa:
+    name: iOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      # Pinned like the GitHub workflow: the iOS 27.1 SDK has the iPhone Duo
+      # layout APIs.
+      xcode: "27.1"
+      vars:
+        DARKREADER_VERSION: "4.9.135"
+        DARKREADER_SHA512: "h/gmS/KzY8HgmsgOSFh7ssJnsC5ymuhIwZqxksPKCS1K400OUJyjDPZN1L2YIrzX+oezhVUNnCDZPfmPUvdJNA=="
+        GO_VERSION: "1.24.13"
+        GO_SHA256: "f282d882c3353485e2fc6c634606d85caf36e855167d59b996dbeae19fa7629a"
+        UBO_VERSION: "1.77.4"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    cache:
+      cache_paths:
+        - ~/.rustup
+        - ~/.cargo/registry
+        - ~/go/pkg/mod
+        - $CM_BUILD_DIR/rust/zb-adblock/target
+    scripts:
+      - name: Show Xcode version
+        script: xcodebuild -version
+
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Fetch Dark Reader (MIT)
+        working_directory: ios
+        script: |
+          set -euo pipefail
+          TMP="$HOME/cm-tmp"; mkdir -p "$TMP"
+          TGZ="$TMP/darkreader.tgz"
+          curl -fsSL -o "$TGZ" "https://registry.npmjs.org/darkreader/-/darkreader-$DARKREADER_VERSION.tgz"
+          ACTUAL=$(openssl dgst -sha512 -binary "$TGZ" | base64 | tr -d '\n')
+          if [ "$ACTUAL" != "$DARKREADER_SHA512" ]; then
+            echo "Dark Reader download does not match its pinned hash"; exit 1
+          fi
+          mkdir -p "$TMP/darkreader"
+          tar -xzf "$TGZ" -C "$TMP/darkreader"
+          mkdir -p ZenCompanion/Vendor
+          cp "$TMP/darkreader/package/darkreader.js" ZenCompanion/Vendor/darkreader.js
+          cp "$TMP/darkreader/package/LICENSE" ZenCompanion/Vendor/darkreader-LICENSE.txt || true
+
+      - name: Build the ad-block engine (Brave's adblock-rust, MPL-2.0)
+        working_directory: rust/zb-adblock
+        script: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          cargo build --release --target aarch64-apple-ios
+          mkdir -p ../../ios/ZenCompanion/Vendor/adblock
+          cp target/aarch64-apple-ios/release/libzb_adblock.a ../../ios/ZenCompanion/Vendor/adblock/
+
+      - name: Build the VPN engine (wireguard-go, MIT)
+        working_directory: go/zbwg
+        script: |
+          set -euo pipefail
+          GOROOT_DIR="$HOME/go-$GO_VERSION"
+          if [ ! -x "$GOROOT_DIR/bin/go" ]; then
+            TGZ="$HOME/go.tgz"
+            curl -fsSL -o "$TGZ" "https://go.dev/dl/go$GO_VERSION.darwin-arm64.tar.gz"
+            echo "$GO_SHA256  $TGZ" | shasum -a 256 -c -
+            mkdir -p "$GOROOT_DIR"
+            tar -xzf "$TGZ" -C "$GOROOT_DIR" --strip-components 1
+          fi
+          export PATH="$GOROOT_DIR/bin:$PATH"
+          go version
+          # go.mod and go.sum are committed: a build whose modules differ
+          # from them fails instead of quietly picking up something else.
+          go mod tidy -diff
+          go mod verify
+          export CGO_ENABLED=1 GOOS=ios GOARCH=arm64
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export CC="$(xcrun --sdk iphoneos -f clang)"
+          export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=17.0"
+          export CGO_LDFLAGS="$CGO_CFLAGS"
+          go build -trimpath -ldflags=-w -buildmode=c-archive -o wireguard/libzbwg.a .
+          mkdir -p ../../ios/ZenCompanion/Vendor/wireguard
+          cp wireguard/libzbwg.a ../../ios/ZenCompanion/Vendor/wireguard/
+
+      - name: Build uBlock Origin scriptlets (GPLv3)
+        working_directory: ios
+        script: |
+          set -u
+          TMP="$HOME/cm-tmp"; mkdir -p "$TMP"
+          if git clone --quiet --depth 1 --branch "$UBO_VERSION" https://github.com/gorhill/uBlock.git "$TMP/uBlock" && node ../scripts/build-scriptlets.mjs "$TMP/uBlock" ZenCompanion/Vendor/scriptlets.json; then
+            ls -lh ZenCompanion/Vendor/scriptlets.json
+          else
+            echo "Could not build uBO scriptlets; building without them"
+            rm -f ZenCompanion/Vendor/scriptlets.json
+          fi
+
+      - name: Fetch filter lists (uBlock Origin, Peter Lowe, HaGeZi)
+        working_directory: ios
+        script: |
+          set -u
+          mkdir -p ZenCompanion/Vendor/filters
+          for pair in ublock-filters:filters ublock-badware:badware ublock-quick-fixes:quick-fixes ublock-privacy:privacy ublock-unbreak:unbreak; do
+            name="${pair%%:*}"; file="${pair##*:}"
+            out="ZenCompanion/Vendor/filters/$name.txt"
+            if curl -fsSL --max-time 60 -o "$out" "https://ublockorigin.github.io/uAssets/filters/$file.txt" && head -c 8 "$out" | grep -q "! Title"; then
+              echo "$name: $(wc -l < "$out") lines"
+            else
+              echo "Could not fetch $name; building without it"
+              rm -f "$out"
+            fi
+          done
+          fetch_domains() {
+            out="ZenCompanion/Vendor/filters/$1.txt"
+            if curl -fsSL --max-time 90 -o "$out" "$2" && head -c 40 "$out" | grep -q "Adblock"; then
+              echo "$1: $(wc -l < "$out") lines"
+            else
+              echo "Could not fetch $1; building without it"
+              rm -f "$out"
+            fi
+          }
+          fetch_domains peter-lowe "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"
+          fetch_domains hagezi-light "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt"
+
+      - name: Generate Xcode project
+        working_directory: ios
+        script: xcodegen generate
+
+      - name: Build (unsigned, Release, device)
+        working_directory: ios
+        script: |
+          set -o pipefail
+          LOG="$HOME/cm-tmp/xcodebuild.log"; mkdir -p "$HOME/cm-tmp"
+          xcodebuild build \
+            -project ZenCompanion.xcodeproj \
+            -scheme ZenCompanion \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$HOME/cm-tmp/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            | tee "$LOG" | grep -E "error:|\*\* BUILD" || true
+          if ! grep -q "\*\* BUILD SUCCEEDED \*\*" "$LOG"; then
+            cp "$LOG" "$CM_BUILD_DIR/xcodebuild.log"; exit 1
+          fi
+
+      - name: Package .ipa
+        script: |
+          set -euo pipefail
+          APP="$HOME/cm-tmp/DerivedData/Build/Products/Release-iphoneos/ZenCompanion.app"
+          test -d "$APP" || { echo "App bundle not found at $APP"; exit 1; }
+          PKG="$HOME/cm-tmp/pkg"
+          mkdir -p "$PKG/Payload"
+          cp -R "$APP" "$PKG/Payload/"
+          NAME="ZenCompanion-unsigned-${CM_COMMIT:0:7}.ipa"
+          (cd "$PKG" && zip -qry "$CM_BUILD_DIR/$NAME" Payload)
+          ls -lh "$CM_BUILD_DIR"/*.ipa
+    artifacts:
+      - ZenCompanion-unsigned-*.ipa
+      - xcodebuild.log
