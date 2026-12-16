@@ -430,6 +430,65 @@ enum ExtensionCompatLayer {
             && (try? Data(contentsOf: folder.appendingPathComponent(pageBridgeName))) == Data(pageBridge.utf8)
             && (try? Data(contentsOf: folder.appendingPathComponent(pageIdleName))) == Data(pageIdle.utf8)
             && pageResourcesArePrepared(in: folder)
+            && backgroundPageIsCurrent(in: folder)
+    }
+
+    /// A worker run as a background page by an earlier version of the layer
+    /// has the page and stand-ins this version would write.
+    static func backgroundPageIsCurrent(in folder: URL) -> Bool {
+        guard let made = madeBackgroundPage(in: folder) else { return true }
+        let chunks = workerChunks(in: folder, original: made.original)
+        let directory = (made.original as NSString).deletingLastPathComponent
+        return (try? Data(contentsOf: folder.appendingPathComponent(made.page)))
+                == Data(backgroundPage(original: made.original, isModule: made.isModule, chunks: chunks).utf8)
+            && (try? Data(contentsOf: folder.appendingPathComponent(workerEnvironmentName)))
+                == Data(workerEnvironment(base: directory, chunkLists: chunkLists(in: folder, chunks: chunks)).utf8)
+    }
+
+    /// The background page the layer made from a service worker, and what
+    /// it runs.
+    private static func madeBackgroundPage(in folder: URL) -> (page: String, original: String, isModule: Bool)? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = jsonObject(data),
+              let page = (manifest["background"] as? [String: Any])?["page"] as? String,
+              (page as NSString).lastPathComponent == backgroundPageName, isPlain(page),
+              let html = try? String(contentsOf: folder.appendingPathComponent(page), encoding: .utf8),
+              let start = html.range(of: "<script", options: .backwards),
+              let source = html[start.upperBound...].firstMatch(of: #/src="\/([^"]+)"/#)
+        else { return nil }
+        let original = String(source.1)
+        guard isPlain(original) else { return nil }
+        return (page, original, html[start.upperBound...].hasPrefix(" type=\"module\""))
+    }
+
+    /// Webpack chunks in the worker's folder that it loads with
+    /// `importScripts` while it starts. A page can't load a script on the
+    /// spot, so the background page loads them ahead of the worker.
+    static func workerChunks(in folder: URL, original: String) -> [String] {
+        guard let text = try? String(contentsOf: folder.appendingPathComponent(original), encoding: .utf8) else { return [] }
+        let lists = Set(text.matches(of: #/webpackChunk[A-Za-z0-9_$]*/#).map { String($0.0) })
+        guard !lists.isEmpty else { return [] }
+        let directory = (original as NSString).deletingLastPathComponent
+        let name = (original as NSString).lastPathComponent
+        let url = directory.isEmpty ? folder : folder.appendingPathComponent(directory)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        return files.filter { $0.hasSuffix(".js") && $0 != name && !$0.hasPrefix("zbrowser-") }.sorted().compactMap { file in
+            guard let list = chunkList(of: url.appendingPathComponent(file)), lists.contains(list) else { return nil }
+            return directory.isEmpty ? file : directory + "/" + file
+        }
+    }
+
+    /// The webpack chunk list a chunk file adds itself to, from its start.
+    private static func chunkList(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        let head = String(decoding: (try? handle.read(upToCount: 400)) ?? Data(), as: UTF8.self)
+        let pattern = #/^\s*(?:"use strict";)?\s*\(\s*(?:self|globalThis|this|window)\.(webpackChunk[A-Za-z0-9_$]*)\s*=/#
+        return head.firstMatch(of: pattern).map { String($0.1) }
+    }
+
+    private static func chunkLists(in folder: URL, chunks: [String]) -> [String] {
+        Array(Set(chunks.compactMap { chunkList(of: folder.appendingPathComponent($0)) })).sorted()
     }
 
     /// Adds the layer to an unpacked extension in [folder]. Returns false,
@@ -461,22 +520,15 @@ enum ExtensionCompatLayer {
                     ? existingWorkerTarget(in: folder.appendingPathComponent(path))
                     : path
                 if let original, isPlain(original) {
-                    let directory = (original as NSString).deletingLastPathComponent
-                    try Data(workerEnvironment(base: directory).utf8)
-                        .write(to: folder.appendingPathComponent(workerEnvironmentName))
-                    // In the worker's folder, so relative addresses in its
-                    // code lead where they did.
-                    let page = directory.isEmpty ? backgroundPageName : directory + "/" + backgroundPageName
-                    let pageURL = folder.appendingPathComponent(page)
-                    try FileManager.default.createDirectory(
-                        at: pageURL.deletingLastPathComponent(), withIntermediateDirectories: true
-                    )
-                    try Data(backgroundPage(original: original, isModule: isModule).utf8).write(to: pageURL)
+                    let page = try writeBackgroundPage(in: folder, original: original, isModule: isModule)
                     background["service_worker"] = nil
                     background["type"] = nil
                     background["scripts"] = nil
                     background["page"] = page
                 }
+            } else if let made = madeBackgroundPage(in: folder) {
+                // Made by an earlier version of the layer: made again.
+                _ = try writeBackgroundPage(in: folder, original: made.original, isModule: made.isModule)
             } else if background["page"] != nil || background["scripts"] != nil,
                       (manifest["manifest_version"] as? Int ?? 2) < 3 {
                 // WebKit on iOS runs only non-persistent backgrounds, and an
@@ -529,20 +581,42 @@ enum ExtensionCompatLayer {
         return true
     }
 
-    /// A page that runs a service worker's script after the layer.
-    static func backgroundPage(original: String, isModule: Bool) -> String {
+    /// Writes the page that runs a service worker, and its stand-ins.
+    /// Returns the page's path.
+    private static func writeBackgroundPage(in folder: URL, original: String, isModule: Bool) throws -> String {
+        let directory = (original as NSString).deletingLastPathComponent
+        let chunks = workerChunks(in: folder, original: original)
+        try Data(workerEnvironment(base: directory, chunkLists: chunkLists(in: folder, chunks: chunks)).utf8)
+            .write(to: folder.appendingPathComponent(workerEnvironmentName))
+        // In the worker's folder, so relative addresses in its code lead
+        // where they did.
+        let page = directory.isEmpty ? backgroundPageName : directory + "/" + backgroundPageName
+        let pageURL = folder.appendingPathComponent(page)
+        try FileManager.default.createDirectory(at: pageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(backgroundPage(original: original, isModule: isModule, chunks: chunks).utf8).write(to: pageURL)
+        return page
+    }
+
+    /// A page that runs a service worker's script after the layer, with the
+    /// webpack [chunks] it loads while it starts.
+    static func backgroundPage(original: String, isModule: Bool, chunks: [String] = []) -> String {
         let type = isModule ? " type=\"module\"" : ""
-        return "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>"
+        let early = chunks.map { "<script src=\"/\($0)\"></script>" }.joined()
+        return "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>\(early)"
             + "<script\(type) src=\"/\(original)\"></script></head><body></body></html>\n"
     }
 
     /// What a service worker has that a page doesn't: `importScripts`
     /// (relative to the worker's folder, [base]), `skipWaiting`, `clients`,
     /// `registration`, and its `install` and `activate` events.
-    static func workerEnvironment(base: String) -> String {
+    /// [chunkLists]: webpack chunk lists whose chunks load ahead of the
+    /// worker; each waits for the worker's loader and hands them to it.
+    static func workerEnvironment(base: String, chunkLists: [String] = []) -> String {
         let folder = base.isEmpty ? "/" : "/" + base + "/"
         let quoted = (try? JSONSerialization.data(withJSONObject: [folder], options: [.withoutEscapingSlashes]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"/\"]"
+        let lists = (try? JSONSerialization.data(withJSONObject: chunkLists))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         return """
         /* Z-Browser: this extension's service worker runs as a background page. */
         (function () {
@@ -562,6 +636,25 @@ enum ExtensionCompatLayer {
               }
             };
           }
+          // Chunks loaded ahead of the worker wait in their list. When the
+          // worker's loader takes over the list's push, they go to it, as
+          // if importScripts had loaded them then.
+          \(lists).forEach(function (name) {
+            var list = Array.isArray(g[name]) ? g[name] : (g[name] = []);
+            var loader = null;
+            Object.defineProperty(list, "push", {
+              configurable: true,
+              get: function () { return loader || Array.prototype.push; },
+              set: function (fn) {
+                loader = fn;
+                list.slice().forEach(function (entry) {
+                  try { fn(entry); } catch (e) {
+                    if (typeof g.__zbrowserReport === "function") g.__zbrowserReport("an early chunk failed: " + e);
+                  }
+                });
+              }
+            });
+          });
           if (typeof g.skipWaiting !== "function") g.skipWaiting = done;
           if (!g.clients) {
             g.clients = {
