@@ -657,6 +657,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             noteVisit("button tapped: WebKit has no button for this tab", for: id)
         }
         popupAsked[id] = nil
+        buttonTapped[id] = Date()
         // WebKit opens a popup only while it thinks none is open. A popup
         // it still counts as open, though none of ours is on screen, would
         // swallow the tap, so it's closed first.
@@ -730,6 +731,9 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     private var popupAsked: [UUID: Date] = [:]
     /// Extensions whose popup is on screen now.
     private var openPopups: [UUID: Date] = [:]
+    /// When each extension's popup last closed, and its button was last tapped.
+    private var popupClosed: [UUID: Date] = [:]
+    private var buttonTapped: [UUID: Date] = [:]
 
     /// The extension's options page, in a web view of its own.
     func optionsWebView(for id: UUID) -> WKWebView? {
@@ -1144,10 +1148,19 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             replyHandler(nil, NSError(domain: "ZBrowserNativeMessaging", code: 1,
                                       userInfo: [NSLocalizedDescriptionKey: "No app answers this message."]))
         }
-        guard applicationIdentifier == ExtensionCompatLayer.logApplication,
-              let body = message as? [String: Any],
-              let id = contexts.first(where: { $0.value === extensionContext })?.key
-        else { return refuse() }
+        let id = contexts.first(where: { $0.value === extensionContext })?.key
+        guard applicationIdentifier == ExtensionCompatLayer.logApplication else {
+            // An app of its own, like a password manager's desktop app: none
+            // answers here. Said at once, some extensions ask again at once,
+            // thousands of times a second; said after a while, they wait.
+            if let id { noteNativeCall(to: applicationIdentifier, kind: "message", from: id) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(Self.nativeRefusalDelay))
+                refuse()
+            }
+            return
+        }
+        guard let body = message as? [String: Any], let id else { return refuse() }
         if body["zbrowserBeat"] != nil {
             noteBeat(of: id)
             noteLoad(
@@ -1269,6 +1282,16 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     ) {
         let extensionID = id(of: context)
         if let extensionID { popupAsked[extensionID] = Date() }
+        // A popup that closes itself (after filling a password, say) and asks
+        // to open again straight away, with no tap on its button, would only
+        // flash: it's left closed.
+        if let extensionID, let closed = popupClosed[extensionID], Date().timeIntervalSince(closed) < 2,
+           (buttonTapped[extensionID] ?? .distantPast) < closed {
+            noteVisit("popup asked to open again right after it closed, with no tap: left closed", for: extensionID)
+            action.closePopup()
+            completionHandler(nil)
+            return
+        }
         guard let content = action.popupViewController, let top = Self.topViewController() else {
             if let extensionID {
                 noteVisit("popup couldn\u{2019}t open: " + (action.popupViewController == nil
@@ -1282,7 +1305,10 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             // WebKit must hear the popup closed, or it ignores the next
             // taps on the button.
             action?.closePopup()
-            if let extensionID { self?.openPopups[extensionID] = nil }
+            if let extensionID {
+                self?.openPopups[extensionID] = nil
+                self?.popupClosed[extensionID] = Date()
+            }
         }
         if let extensionID { openPopups[extensionID] = Date() }
         popup.modalPresentationStyle = .pageSheet
@@ -1302,12 +1328,54 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         completionHandler(nil)
     }
 
+    /// `runtime.connectNative`: no app is there to talk to, but the
+    /// connection is left open and quiet rather than failed, which some
+    /// extensions answer by connecting again straight away.
+    func webExtensionController(
+        _ controller: WKWebExtensionController,
+        connectUsing port: WKWebExtension.MessagePort,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping ((any Error)?) -> Void
+    ) {
+        if let id = id(of: extensionContext) {
+            noteNativeCall(to: port.applicationIdentifier, kind: "connection", from: id)
+        }
+        port.messageHandler = { _, _ in }
+        quietPorts.append(port)
+        if quietPorts.count > 8 { quietPorts.removeFirst().disconnect() }
+        completionHandler(nil)
+    }
+
     func webExtensionController(
         _ controller: WKWebExtensionController,
         didUpdate action: WKWebExtension.Action,
         forExtensionContext context: WKWebExtensionContext
     ) {
         state.actionRevision += 1
+    }
+
+    // MARK: - Apps that aren't here
+
+    /// How long a message to an app that isn't here waits for its "no".
+    static let nativeRefusalDelay: TimeInterval = 30
+    private var quietPorts: [WKWebExtension.MessagePort] = []
+    /// Calls to other apps in the current minute, to note in the log once a
+    /// minute: which app, and how often.
+    private var nativeCalls: [UUID: (since: Date, count: Int, apps: Set<String>)] = [:]
+
+    private func noteNativeCall(to app: String?, kind: String, from id: UUID) {
+        let now = Date()
+        var entry = nativeCalls[id] ?? (now, 0, [])
+        entry.count += 1
+        entry.apps.insert(app ?? "no app named")
+        if entry.count == 1 || now.timeIntervalSince(entry.since) >= 60 {
+            let apps = entry.apps.sorted().map { "\"\($0.prefix(60))\"" }.joined(separator: ", ")
+            noteVisit("asked for an app that isn\u{2019}t here (\(apps)), latest by \(kind): "
+                + "\(entry.count) time\(entry.count == 1 ? "" : "s") in \(max(1, Int(now.timeIntervalSince(entry.since)))) s; "
+                + "each \"no\" waits \(Int(Self.nativeRefusalDelay)) s", for: id)
+            entry = (now, 0, [])
+        }
+        nativeCalls[id] = entry
     }
 
     // MARK: - Stuck backgrounds
