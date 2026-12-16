@@ -356,12 +356,20 @@ private struct EssentialTile: View {
     let isLast: Bool
 
     @State private var turns: Double = 0
+    /// The favicon's main colour; nil for a grey icon, or in Classic.
+    @State private var tint: Color?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Palette.liftCornerRadius, style: .continuous)
+        let tinted = Palette.theme.isClassic ? nil : tint
         Button(action: onOpen) {
             ZStack {
                 shape.fill(Palette.lift(scheme))
+                // The Iris themes wash each tile in its site's colour.
+                if let tinted {
+                    shape.fill(tinted.opacity(scheme == .dark ? 0.26 : 0.16))
+                    shape.strokeBorder(tinted.opacity(scheme == .dark ? 0.38 : 0.30), lineWidth: 0.75)
+                }
                 Favicon(urlString: item.url.absoluteString, size: 26)
             }
             // As wide as the row gives it; the row sets the width.
@@ -377,6 +385,10 @@ private struct EssentialTile: View {
             .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
+        .task(id: item.url) {
+            tint = await FaviconTint.color(pageURL: item.url.absoluteString)
+        }
+        .animation(.easeOut(duration: 0.2), value: tint == nil)
         .overlay(alignment: .topTrailing) {
             if page != nil {
                 Button {
