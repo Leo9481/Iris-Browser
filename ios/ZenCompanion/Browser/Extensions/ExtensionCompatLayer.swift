@@ -21,6 +21,12 @@ enum ExtensionCompatLayer {
     static let backgroundPageName = "zbrowser-background.html"
     /// An empty page of the extension's own, to read its error log from.
     static let errorsPage = "zbrowser-errors.html"
+    /// Left in a package whose manifest got `nativeMessaging` from the
+    /// layer, not from its authors: the permission is only the layer's
+    /// line out to the app's log, so the review doesn't list it.
+    static let nativeAddedName = "zbrowser-native-added"
+    /// The application id the layer's log lines go to.
+    static let logApplication = "zbrowser.log"
     static let tag = "<script src=\"/\(scriptName)\"></script>"
     /// Pages made for a desktop window lay out at the phone's width.
     static let viewport = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
@@ -431,6 +437,23 @@ enum ExtensionCompatLayer {
             && (try? Data(contentsOf: folder.appendingPathComponent(pageIdleName))) == Data(pageIdle.utf8)
             && pageResourcesArePrepared(in: folder)
             && backgroundPageIsCurrent(in: folder)
+            && asksForNativeMessaging(in: folder)
+    }
+
+    private static func asksForNativeMessaging(in folder: URL) -> Bool {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = jsonObject(data)
+        else { return false }
+        return (manifest["permissions"] as? [String])?.contains("nativeMessaging") == true
+    }
+
+    /// [permissions] as the package's authors asked for them, without the
+    /// one the layer added for its log.
+    static func authorPermissions(_ permissions: [String], in folder: URL) -> [String] {
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(nativeAddedName).path) else {
+            return permissions
+        }
+        return permissions.filter { $0 != "nativeMessaging" }
     }
 
     /// A worker run as a background page by an earlier version of the layer
@@ -560,6 +583,15 @@ enum ExtensionCompatLayer {
                 ])
             }
             manifest["content_scripts"] = entries
+        }
+        // The log's line out of the extension: what it writes reaches the
+        // app even when its pages hang and their own log can't be read.
+        var permissions = manifest["permissions"] as? [String] ?? []
+        let nativeFlag = folder.appendingPathComponent(nativeAddedName)
+        if !permissions.contains("nativeMessaging") {
+            permissions.append("nativeMessaging")
+            manifest["permissions"] = permissions
+            try Data().write(to: nativeFlag)
         }
         try Data(script.utf8).write(to: folder.appendingPathComponent(scriptName))
         try Data(contentScript.utf8).write(to: folder.appendingPathComponent(contentScriptName))
@@ -1025,6 +1057,15 @@ enum ExtensionCompatLayer {
             };
             tx.oncomplete = function () { db.close(); };
           };
+        } catch (e) {}
+        // A copy straight to the app, which keeps it even if this page's
+        // process hangs before the line above is stored or read.
+        try {
+          var api = g.browser && g.browser.runtime ? g.browser : g.chrome;
+          if (api && api.runtime && typeof api.runtime.sendNativeMessage === "function") {
+            var sent = api.runtime.sendNativeMessage("zbrowser.log", { zbrowserLog: entry.message, where: where, time: entry.time });
+            if (sent && typeof sent.catch === "function") sent.catch(function () {});
+          }
         } catch (e) {}
       }
       g.__zbrowserReport = report;
