@@ -59,6 +59,7 @@ struct AutofillSettingsPage: View {
                     subtitle: "Sites can save and use passkeys here",
                     isOn: $settings.passkeysEnabled
                 )
+                .settingsAnchor("use_passkeys")
                 if settings.passkeysEnabled {
                     SettingsHairline(scheme: scheme)
                     SettingsRow(title: "Store new passkeys in", systemImage: "internaldrive", scheme: scheme) {
@@ -78,6 +79,7 @@ struct AutofillSettingsPage: View {
                             SettingsMenuValue(text: settings.passkeyStorage.title, scheme: scheme)
                         }
                     }
+                    .settingsAnchor("passkey_storage")
                 }
                 SettingsHairline(scheme: scheme)
                 NavigationLink {
@@ -86,6 +88,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved passkeys", systemImage: "key", scheme: scheme) {
                         countAndChevron(passkeys.passkeys.count)
                     }
+                    .settingsAnchor("saved_passkeys")
                 }
                 .buttonStyle(PressedButtonStyle())
             }
@@ -140,6 +143,7 @@ struct AutofillSettingsPage: View {
                         SettingsMenuValue(text: settings.loginMode.title, scheme: scheme)
                     }
                 }
+                .settingsAnchor("sign_in_mode")
                 if settings.loginMode == .hybrid {
                     SettingsHairline(scheme: scheme)
                     SettingsToggleRow(
@@ -149,6 +153,7 @@ struct AutofillSettingsPage: View {
                         subtitle: "For the search in Apple Passwords",
                         isOn: $settings.copySiteName
                     )
+                    .settingsAnchor("copy_site_name")
                 }
                 SettingsHairline(scheme: scheme)
                 NavigationLink {
@@ -157,6 +162,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved usernames", systemImage: "person.crop.circle", scheme: scheme) {
                         countAndChevron(usernames.usernames.count)
                     }
+                    .settingsAnchor("saved_usernames")
                 }
                 .buttonStyle(PressedButtonStyle())
                 SettingsHairline(scheme: scheme)
@@ -166,6 +172,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved passwords", systemImage: "list.bullet.rectangle", scheme: scheme) {
                         countAndChevron(logins.logins.count)
                     }
+                    .settingsAnchor("saved_passwords")
                 }
                 .buttonStyle(PressedButtonStyle())
                 if settings.loginMode == .hybrid || !toMove.logins.isEmpty {
@@ -181,6 +188,7 @@ struct AutofillSettingsPage: View {
                         ) {
                             countAndChevron(toMove.logins.count)
                         }
+                        .settingsAnchor("logins_to_move")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }
@@ -229,6 +237,7 @@ struct AutofillSettingsPage: View {
                 ) {
                     SettingsChevron(scheme: scheme)
                 }
+                .settingsAnchor("contact_info")
             }
             .buttonStyle(PressedButtonStyle())
             .liftCard(scheme)
@@ -971,6 +980,7 @@ private struct ImportLoginsButton: View {
                 ) {
                     if reading { ProgressView() }
                 }
+                .settingsAnchor("import_csv")
             }
             .buttonStyle(PressedButtonStyle())
             .disabled(reading)
@@ -1049,6 +1059,7 @@ private struct ExportLoginsButton: View {
                     ) {
                         if exporting { ProgressView() }
                     }
+                    .settingsAnchor("export_logins")
                 }
                 .buttonStyle(PressedButtonStyle())
                 .disabled(exporting)

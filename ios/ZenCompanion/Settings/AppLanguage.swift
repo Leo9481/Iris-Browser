@@ -152,6 +152,7 @@ struct LanguageSettingsSection: View {
                         SettingsMenuValue(text: valueText, scheme: scheme)
                     }
                 }
+                .settingsAnchor("app_language")
                 .liftCard(scheme)
 
                 if upcoming != AppLanguage.current {

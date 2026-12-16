@@ -45,6 +45,7 @@ struct ZBrowserCodeSettingsPage: View {
                         }
                     )
                 )
+                .settingsAnchor("lock_private_tabs")
                 .liftCard(scheme)
             }
 
@@ -101,6 +102,7 @@ struct ZBrowserCodeSettingsPage: View {
                     }
                 )
             )
+            .settingsAnchor("lock_contact_info")
         }
         .liftCard(scheme)
 
@@ -127,6 +129,7 @@ struct ZBrowserCodeSettingsPage: View {
                     }
                 )
             )
+            .settingsAnchor("iris_code")
             .disabled(working)
 
             if code.isSet {
@@ -154,6 +157,7 @@ struct ZBrowserCodeSettingsPage: View {
                     SettingsRow(title: "Change code", systemImage: "key", scheme: scheme) {
                         if working { ProgressView() }
                     }
+                    .settingsAnchor("change_code")
                 }
                 .buttonStyle(PressedButtonStyle())
                 .disabled(working)

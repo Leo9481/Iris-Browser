@@ -29,6 +29,11 @@ struct SettingsSheet: View {
     @State private var isShowingSignOutConfirm: Bool = false
     @State private var isShowingWhatsNew: Bool = false
     @State private var isShowingAutofill = false
+    @State private var query = ""
+    /// The page a search result opens.
+    @State private var searchTarget: SettingsSearchItem?
+    /// A row on this page a search result lights up.
+    @State private var homeHighlight: String?
     /// Remembered by `LoginStore`, so opening Settings reads no Keychain.
     @AppStorage(LoginStore.toMoveCountKey) private var loginsToMove = 0
 
@@ -52,50 +57,108 @@ struct SettingsSheet: View {
         @Bindable var model = model
 
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    accountCard
-                    saveKindCard
-                    LanguageSettingsSection(scheme: scheme)
-                    browserSection
-                    layoutSection(model: model)
-                    feedbackSection
-                    aboutSection
-                    footer
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 20) {
+                        if query.isEmpty {
+                            accountCard
+                            saveKindCard
+                            LanguageSettingsSection(scheme: scheme)
+                            browserSection
+                            layoutSection(model: model)
+                            feedbackSection
+                            aboutSection
+                            footer
+                        } else {
+                            SettingsSearchResults(query: query, scheme: scheme) { item in
+                                openResult(item)
+                            }
+                        }
+                    }
+                    .environment(\.settingsHighlight, homeHighlight)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 28)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 28)
-            }
-            .background(IrisBackground(sheet: true).ignoresSafeArea())
-            .navigationTitle(Text("Settings"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.done") {
-                        dismiss()
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("Search settings"))
+                .task(id: homeHighlight) {
+                    guard let anchor = homeHighlight else { return }
+                    // Once the search bar has closed and the sections are back.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(anchor, anchor: .center) }
+                    try? await Task.sleep(for: .seconds(3))
+                    // Free to light the same row again.
+                    homeHighlight = nil
+                }
+                .background(IrisBackground(sheet: true).ignoresSafeArea())
+                .navigationTitle(Text("Settings"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.done") {
+                            dismiss()
+                        }
                     }
                 }
-            }
-            .confirmationDialog(
-                LocalizedStringKey(account?.isDemo == true ? "demo.exit" : "home.sign_out"),
-                isPresented: $isShowingSignOutConfirm,
-                titleVisibility: .visible
-            ) {
-                Button(LocalizedStringKey(account?.isDemo == true ? "demo.exit" : "home.sign_out"), role: .destructive) {
-                    dismiss()
-                    model.signOut()
+                .confirmationDialog(
+                    LocalizedStringKey(account?.isDemo == true ? "demo.exit" : "home.sign_out"),
+                    isPresented: $isShowingSignOutConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(LocalizedStringKey(account?.isDemo == true ? "demo.exit" : "home.sign_out"), role: .destructive) {
+                        dismiss()
+                        model.signOut()
+                    }
+                    Button("common.cancel", role: .cancel) {}
                 }
-                Button("common.cancel", role: .cancel) {}
+                .navigationDestination(isPresented: $isShowingAutofill) {
+                    AutofillSettingsPage(scheme: scheme)
+                }
+                .navigationDestination(item: $searchTarget) { item in
+                    page(item.page)
+                        .environment(\.settingsHighlight, item.anchor)
+                }
+                .sheet(isPresented: $isShowingWhatsNew) {
+                    WhatsNewSheet(release: WhatsNewRelease.latest, scheme: scheme)
+                        .presentationDetents([.large])
+                        .presentationDragIndicator(.visible)
+                }
             }
-            .navigationDestination(isPresented: $isShowingAutofill) {
-                AutofillSettingsPage(scheme: scheme)
-            }
-            .sheet(isPresented: $isShowingWhatsNew) {
-                WhatsNewSheet(release: WhatsNewRelease.latest, scheme: scheme)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
+        }
+    }
+
+    // MARK: Search
+
+    private func openResult(_ item: SettingsSearchItem) {
+        query = ""
+        if item.page == .home {
+            homeHighlight = item.anchor
+            return
+        }
+        // As the Autofill row does: if iOS asks for Face ID, the page opens
+        // after it.
+        if item.page == .autofill { LoginStore.loadBoth() }
+        searchTarget = item
+    }
+
+    @ViewBuilder
+    private func page(_ page: SettingsPage) -> some View {
+        switch page {
+        case .home: EmptyView()
+        case .search: SearchSettingsPage(model: model, scheme: scheme)
+        case .pagesTabs: PagesSettingsPage(model: model, scheme: scheme)
+        case .appearance: AppearanceSettingsPage(scheme: scheme)
+        case .privacy: PrivacySettingsPage(scheme: scheme)
+        case .security: ZBrowserCodeSettingsPage(scheme: scheme)
+        case .autofill: AutofillSettingsPage(scheme: scheme)
+        case .browsingData: BrowsingDataSettingsPage(scheme: scheme)
+        case .vpn: BrowserVPNSettingsPage(scheme: scheme)
+        case .translation: TranslationSettingsPage(scheme: scheme)
+        case .downloads: DownloadsSettingsPage(scheme: scheme)
+        case .extensions: WebExtensionSettingsPage(scheme: scheme)
+        case .userscripts: UserScriptSettingsPage(scheme: scheme)
+        case .raindrop: RaindropSettingsPage(scheme: scheme)
+        case .backup: BackupSettingsPage(scheme: scheme)
         }
     }
 
@@ -269,6 +332,7 @@ struct SettingsSheet: View {
                             SettingsMenuValue(text: displayedSaveKind.title, scheme: scheme)
                         }
                     }
+                    .settingsAnchor("save_kind")
                 }
                 .liftCard(scheme)
 
@@ -563,6 +627,7 @@ struct SettingsSheet: View {
                             SettingsMenuValue(text: model.essentialsColumns.title, scheme: scheme)
                         }
                     }
+                    .settingsAnchor("essentials_columns")
 
                     SettingsHairline(scheme: scheme)
                 }
@@ -585,6 +650,7 @@ struct SettingsSheet: View {
                         SettingsMenuValue(text: model.toolbarPlacement.title, scheme: scheme)
                     }
                 }
+                .settingsAnchor("toolbar")
             }
             .liftCard(scheme)
         }
@@ -599,6 +665,7 @@ struct SettingsSheet: View {
                     SettingsRow(title: "legal.feedback", systemImage: "bubble.left.and.text.bubble.right", scheme: scheme) {
                         SettingsExternalMark(scheme: scheme)
                     }
+                    .settingsAnchor("feedback")
                 }
             }
             .liftCard(scheme)
@@ -616,6 +683,7 @@ struct SettingsSheet: View {
                     SettingsRow(title: "settings.whats_new", systemImage: "sparkles", scheme: scheme) {
                         SettingsChevron(scheme: scheme)
                     }
+                    .settingsAnchor("whats_new")
                 }
                 .buttonStyle(PressedButtonStyle())
 
@@ -625,6 +693,7 @@ struct SettingsSheet: View {
                     SettingsRow(title: "legal.privacy", systemImage: "hand.raised", scheme: scheme) {
                         SettingsExternalMark(scheme: scheme)
                     }
+                    .settingsAnchor("privacy_policy")
                 }
 
                 SettingsHairline(scheme: scheme)
@@ -668,18 +737,29 @@ struct SettingsSubpage<Content: View>: View {
     let scheme: ColorScheme
     @ViewBuilder var content: Content
 
+    /// The row a search result opened this page for.
+    @Environment(\.settingsHighlight) private var highlight
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                content
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 20) {
+                    content
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 32)
+            .background(IrisBackground(sheet: true).ignoresSafeArea())
+            .navigationTitle(Text(title))
+            .navigationBarTitleDisplayMode(.inline)
+            .task {
+                guard let highlight else { return }
+                // Once the push has settled.
+                try? await Task.sleep(for: .milliseconds(300))
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(highlight, anchor: .center) }
+            }
         }
-        .background(IrisBackground(sheet: true).ignoresSafeArea())
-        .navigationTitle(Text(title))
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -709,11 +789,13 @@ private struct SearchSettingsPage: View {
                         ) {
                             EmptyView()
                         }
+                        .settingsAnchor("add_search_engine")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("search_engine")
 
             VStack(spacing: 0) {
                 SettingsToggleRow(
@@ -723,6 +805,7 @@ private struct SearchSettingsPage: View {
                     subtitle: "settings.open_into_search.subtitle",
                     isOn: $model.openIntoSearch
                 )
+                .settingsAnchor("open_into_search")
             }
             .liftCard(scheme)
         }
@@ -788,6 +871,7 @@ private struct PagesSettingsPage: View {
                     subtitle: "settings.keep_only_chosen.subtitle",
                     isOn: $model.keepOnlyChosenPages
                 )
+                .settingsAnchor("keep_only_chosen")
 
                 SettingsHairline(scheme: scheme)
 
@@ -808,6 +892,7 @@ private struct PagesSettingsPage: View {
                         SettingsMenuValue(text: model.keptPageLifetime.title, scheme: scheme)
                     }
                 }
+                .settingsAnchor("kept_lifetime")
             }
             .liftCard(scheme)
 
@@ -818,6 +903,7 @@ private struct PagesSettingsPage: View {
                     scheme: scheme,
                     isOn: $model.alwaysOpenExternally
                 )
+                .settingsAnchor("external_browser")
             }
             .liftCard(scheme)
 
@@ -839,6 +925,7 @@ private struct PagesSettingsPage: View {
                         SettingsMenuValue(text: Self.keepOpenTitle(keepPagesOpenMinutes), scheme: scheme)
                     }
                 }
+                .settingsAnchor("keep_pages_open")
                 .liftCard(scheme)
 
                 Text("After you leave Iris, the open page stays as it was for this long, instead of loading again when you come back. Uses a little battery meanwhile.")
@@ -856,6 +943,7 @@ private struct PagesSettingsPage: View {
                     subtitle: "Their data is still wiped: they reload signed out",
                     isOn: $privateTabs.keepTabs
                 )
+                .settingsAnchor("keep_private_tabs")
                 .liftCard(scheme)
             }
         }
@@ -883,6 +971,7 @@ private struct AppearanceSettingsPage: View {
             SettingsSection(title: "Theme", scheme: scheme) {
                 ThemePicker()
             }
+            .settingsAnchor("theme")
             VStack(alignment: .leading, spacing: 6) {
                 SettingsToggleRow(
                     title: "Page behind the Dynamic Island",
@@ -891,6 +980,7 @@ private struct AppearanceSettingsPage: View {
                     subtitle: "Landscape only",
                     isOn: $pageBehindIsland
                 )
+                .settingsAnchor("page_behind_island")
                 .liftCard(scheme)
 
                 Text("Landscape only: with iPhone sideways, the page fills the whole screen. Turned off, it stops beside the Dynamic Island, and the strips at the sides take the page's own background. Upright, nothing changes.")
@@ -914,6 +1004,7 @@ private struct PrivacySettingsPage: View {
     var body: some View {
         SettingsSubpage(title: "settings.privacy_blocking", scheme: scheme) {
             ContentBlockingSettingsView(scheme: scheme)
+            .settingsAnchor("content_blocking")
 
             SettingsSection(title: "Fingerprinting", scheme: scheme) {
                 SettingsToggleRow(
@@ -923,6 +1014,7 @@ private struct PrivacySettingsPage: View {
                     subtitle: "A second layer on top of the one iOS gives every tab.",
                     isOn: $addsFingerprintNoise
                 )
+                .settingsAnchor("extra_noise")
                 .liftCard(scheme)
 
                 note("When on, Iris changes a few pixels in canvas drawings and WebGL images, and audio samples by a millionth, before a page reads them. You can\u{2019}t see or hear it, but the fingerprints pages make from them change on every site and at every launch. It takes effect on the next page you open.")
@@ -936,6 +1028,7 @@ private struct PrivacySettingsPage: View {
                     subtitle: "Do Not Track, Global Privacy Control and a common core count.",
                     isOn: $sendsPrivacySignals
                 )
+                .settingsAnchor("privacy_signals")
                 .liftCard(scheme)
 
                 note("When on, pages that check see Do Not Track and Global Privacy Control turned on, asking them not to track or sell your data, and see 4 processor cores instead of your iPhone\u{2019}s real count. Sites are free to ignore the requests, though GPC is a legal opt-out of data sales in some places (such as California). Pages only see them in their scripts: iOS doesn\u{2019}t let browsers add them to every request. It takes effect on the next page you open.")
@@ -956,6 +1049,7 @@ private struct PrivacySettingsPage: View {
                         ) {
                             EmptyView()
                         }
+                        .settingsAnchor("clear_website_data")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }
@@ -1018,6 +1112,7 @@ private struct BrowsingDataSettingsPage: View {
                             SettingsChevron(scheme: scheme)
                         }
                     }
+                    .settingsAnchor("history")
                 }
                 .buttonStyle(PressedButtonStyle())
                 .liftCard(scheme)
@@ -1077,6 +1172,7 @@ private struct BrowsingDataSettingsPage: View {
                     .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                     .padding(.horizontal, 4)
             }
+            .settingsAnchor("clear_browsing_data")
 
             SettingsSection(title: "Private tabs", scheme: scheme) {
                 Button {
@@ -1092,6 +1188,7 @@ private struct BrowsingDataSettingsPage: View {
                             .zenFont(15, design: .rounded)
                             .foregroundStyle(Palette.ink(scheme).opacity(0.45))
                     }
+                    .settingsAnchor("forget_private_signins")
                 }
                 .buttonStyle(PressedButtonStyle())
                 .disabled(privateSignIns.sites.isEmpty)
@@ -1181,6 +1278,7 @@ private struct BackupSettingsPage: View {
                     backup.export { message = $0 }
                 } label: {
                     SettingsRow(title: "Export a backup", systemImage: "square.and.arrow.up", scheme: scheme) { EmptyView() }
+                    .settingsAnchor("export_backup")
                 }
                 .buttonStyle(PressedButtonStyle())
                 SettingsHairline(scheme: scheme)
@@ -1243,6 +1341,7 @@ private struct BackupSettingsPage: View {
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("backup_password")
 
             Text(verbatim: backup.hasPassword
                 ? "Backups also hold your sign-ins (Firefox Account, Raindrop), VPN profiles and configs, website logins (cookies), history and kept private tabs, locked with this password. Forget it and a restore still brings back everything else."
@@ -1260,6 +1359,7 @@ private struct BackupSettingsPage: View {
                         subtitle: "Keychain passkeys; Secure Enclave ones can\u{2019}t leave the chip",
                         isOn: $backup.includePasskeys
                     )
+                    .settingsAnchor("include_passkeys")
                     SettingsHairline(scheme: scheme)
                     SettingsToggleRow(
                         title: "Include saved logins",
@@ -1268,6 +1368,7 @@ private struct BackupSettingsPage: View {
                         subtitle: "Saved passwords and the logins to move",
                         isOn: $backup.includeLogins
                     )
+                    .settingsAnchor("include_logins")
                 }
                 .liftCard(scheme)
                 .disabled(!backup.hasPassword)
@@ -1304,6 +1405,7 @@ private struct BackupSettingsPage: View {
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("automatic_backup")
 
             VStack(spacing: 0) {
                 Button {
@@ -1482,6 +1584,7 @@ private struct DownloadsSettingsPage: View {
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("download_folder")
 
             VStack(spacing: 0) {
                 Button {
@@ -1520,6 +1623,7 @@ private struct DownloadsSettingsPage: View {
                     ) {
                         countStepper($manager.simultaneous, range: 1...6, label: "Downloads at once")
                     }
+                    .settingsAnchor("downloads_at_once")
                     SettingsHairline(scheme: scheme)
                     SettingsRow(
                         title: "Connections per file",
@@ -1529,6 +1633,7 @@ private struct DownloadsSettingsPage: View {
                     ) {
                         countStepper($manager.connections, range: 1...8, label: "Connections per file")
                     }
+                    .settingsAnchor("connections_per_file")
                     SettingsHairline(scheme: scheme)
                     SettingsToggleRow(
                         title: "Retry automatically",
@@ -1537,6 +1642,7 @@ private struct DownloadsSettingsPage: View {
                         subtitle: "After a dropped connection or a busy server",
                         isOn: $manager.retriesAutomatically
                     )
+                    .settingsAnchor("retry_automatically")
                     SettingsHairline(scheme: scheme)
                     SettingsToggleRow(
                         title: "Find videos on pages",
@@ -1545,6 +1651,7 @@ private struct DownloadsSettingsPage: View {
                         subtitle: "Lists them in the menu \u{203A} Videos and links",
                         isOn: $manager.findsMedia
                     )
+                    .settingsAnchor("find_videos")
                 }
                 .liftCard(scheme)
             }
@@ -1635,6 +1742,7 @@ private struct BrowserVPNSettingsPage: View {
                     subtitle: LocalizedStringKey(statusText),
                     isOn: Binding(get: { vpn.isEnabled }, set: { vpn.isEnabled = $0 })
                 )
+                .settingsAnchor("vpn_switch")
                 .disabled(vpn.servers.isEmpty)
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
@@ -1644,6 +1752,7 @@ private struct BrowserVPNSettingsPage: View {
                     subtitle: "Keeps your real IP from pages. Calls in pages won\u{2019}t connect while the VPN is on.",
                     isOn: $vpn.blocksWebRTC
                 )
+                .settingsAnchor("block_webrtc")
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
                     title: "Use the server\u{2019}s time zone",
@@ -1652,6 +1761,7 @@ private struct BrowserVPNSettingsPage: View {
                     subtitle: "Pages see the clock of the VPN server\u{2019}s country, so the time matches the address.",
                     isOn: $vpn.followsServerTimeZone
                 )
+                .settingsAnchor("server_time_zone")
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
                     title: "Play videos through the VPN",
@@ -1660,6 +1770,7 @@ private struct BrowserVPNSettingsPage: View {
                     subtitle: "Pages download videos themselves, through the VPN, instead of handing them to iOS\u{2019}s player, which can go around it. AirPlay doesn\u{2019}t work for these videos while the VPN is on.",
                     isOn: $vpn.playsVideoThroughPage
                 )
+                .settingsAnchor("videos_through_vpn")
             }
             .liftCard(scheme)
 
@@ -1680,6 +1791,7 @@ private struct BrowserVPNSettingsPage: View {
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("vpn_skip_sites")
 
             Text("Some sites refuse visitors coming from a VPN, or their videos won\u{2019}t play through one. The sites here go out directly, without the VPN, and see your real address. While a video plays, Iris finds the servers its player loads from and asks before they skip the VPN too; the ones you allow are listed under each site.")
                 .zenFont(13, design: .rounded)
@@ -1703,6 +1815,7 @@ private struct BrowserVPNSettingsPage: View {
                 }
                 .liftCard(scheme)
             }
+            .settingsAnchor("vpn_profiles")
 
             Text("A profile is a set of servers for one purpose, like \u{201C}Fast\u{201D} with nearby servers for low latency, or one for each country you want to browse from. The servers in the profile in use are tried in order: if one stops answering, the next takes over. If none answers, the VPN turns off and tells you. Switch profiles here or from the browser\u{2019}s menu.\n\nOnly Iris\u{2019}s pages go through the VPN; the rest of the phone doesn\u{2019}t. The configs stay on this phone, in the Keychain.")
                 .zenFont(13, design: .rounded)
@@ -2233,6 +2346,7 @@ private struct TranslationSettingsPage: View {
                             SettingsMenuValue(text: targetName, scheme: scheme)
                         }
                     }
+                    .settingsAnchor("translate_to")
 
                     SettingsHairline(scheme: scheme)
 
@@ -2243,6 +2357,7 @@ private struct TranslationSettingsPage: View {
                         subtitle: "Pages in other languages translate as they open",
                         isOn: $settings.autoTranslate
                     )
+                    .settingsAnchor("translate_automatically")
                 }
                 .liftCard(scheme)
 
@@ -2260,6 +2375,7 @@ private struct TranslationSettingsPage: View {
                     }
                     .liftCard(scheme)
                 }
+                .settingsAnchor("never_translate")
             } else {
                 Text("Translation needs iOS 18 or later.")
                     .zenFont(15, design: .rounded)

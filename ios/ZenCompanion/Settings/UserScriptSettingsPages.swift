@@ -64,6 +64,7 @@ struct UserScriptSettingsPage: View {
                         importing = true
                     } label: {
                         SettingsRow(title: "Import a file", systemImage: "doc.badge.plus", scheme: scheme) { EmptyView() }
+                        .settingsAnchor("import_userscript")
                     }
                     .buttonStyle(PressedButtonStyle())
 
@@ -73,6 +74,7 @@ struct UserScriptSettingsPage: View {
                             SettingsRow(title: "Check for updates", systemImage: "arrow.triangle.2.circlepath", scheme: scheme) {
                                 if working { ProgressView() }
                             }
+                            .settingsAnchor("update_userscripts")
                         }
                         .buttonStyle(PressedButtonStyle())
                         .disabled(working)

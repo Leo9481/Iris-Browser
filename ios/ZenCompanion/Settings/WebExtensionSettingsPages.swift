@@ -77,6 +77,7 @@ private struct WebExtensionList: View {
                             .padding(.horizontal, 4)
                     }
                 }
+                .settingsAnchor("pinned_extensions")
             }
 
             SettingsSection(title: "Add", scheme: scheme) {
@@ -109,6 +110,7 @@ private struct WebExtensionList: View {
                         SettingsRow(title: "Add from Files", systemImage: "doc.badge.plus", scheme: scheme) {
                             if working { ProgressView() }
                         }
+                        .settingsAnchor("add_extension")
                     }
                     .buttonStyle(PressedButtonStyle())
                     .disabled(working)
