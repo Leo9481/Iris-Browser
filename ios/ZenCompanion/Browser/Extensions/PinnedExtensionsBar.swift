@@ -41,6 +41,7 @@ struct PinnedExtensionsBar: View {
     let collapse: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @State private var showingAll = false
     private let pins = PinnedExtensions.shared
 
     var body: some View {
@@ -126,24 +127,11 @@ struct PinnedExtensionsBar: View {
         }
     }
 
+    /// Every extension, to run one or pin it to the row: a small list
+    /// rather than a menu, as a menu row can't hold a second button.
     private func allExtensionsMenu(_ items: [WebExtensionMenuItem]) -> some View {
-        Menu {
-            ForEach(items) { item in
-                Button {
-                    run(item)
-                } label: {
-                    Label {
-                        Text(verbatim: item.badge.isEmpty ? item.title : "\(item.title) (\(item.badge))")
-                    } icon: {
-                        if let image = item.icon {
-                            Image(uiImage: image)
-                        } else {
-                            Image(systemName: "puzzlepiece.extension")
-                        }
-                    }
-                }
-                .disabled(!item.isEnabled)
-            }
+        Button {
+            showingAll = true
         } label: {
             Image(systemName: "puzzlepiece.extension")
                 .font(.system(size: 18, weight: .semibold))
@@ -151,20 +139,112 @@ struct PinnedExtensionsBar: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(PressedButtonStyle())
         .accessibilityLabel(Text("All extensions"))
+        .popover(isPresented: $showingAll, arrowEdge: .bottom) {
+            AllExtensionsList(items: items) { item in
+                showingAll = false
+                // Once the list is gone too, so the popup sheet has the
+                // screen to itself.
+                run(item, after: .milliseconds(450))
+            }
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     private var badgeColor: Color {
         Palette.theme.isClassic ? Color.red : Palette.accentSecondary(scheme)
     }
 
-    private func run(_ item: WebExtensionMenuItem) {
+    private func run(_ item: WebExtensionMenuItem, after delay: Duration = .milliseconds(250)) {
         collapse()
         // After the menu has folded away, so a popup sheet isn't presented
         // over a closing menu.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: delay)
             host.performAction(item.id, on: model)
+        }
+    }
+}
+
+/// The list behind the row's puzzle-piece button: tap a name to run the
+/// extension, the pin beside it to put it in the row or take it out.
+@available(iOS 18.4, *)
+private struct AllExtensionsList: View {
+    let items: [WebExtensionMenuItem]
+    let run: (WebExtensionMenuItem) -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    private let pins = PinnedExtensions.shared
+    private static let rowHeight: CGFloat = 48
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    row(item)
+                    if item.id != items.last?.id {
+                        Divider().padding(.leading, 52)
+                    }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 290, height: min(CGFloat(items.count) * (Self.rowHeight + 1), 432))
+    }
+
+    private func row(_ item: WebExtensionMenuItem) -> some View {
+        let pinned = pins.isPinned(item.id)
+        return HStack(spacing: 0) {
+            Button {
+                run(item)
+            } label: {
+                HStack(spacing: 12) {
+                    icon(item)
+                        .frame(width: 24, height: 24)
+                    Text(verbatim: item.title)
+                        .lineLimit(1)
+                    if !item.badge.isEmpty {
+                        Text(verbatim: item.badge)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.leading, 16)
+                .frame(minHeight: Self.rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!item.isEnabled)
+            .opacity(item.isEnabled ? 1 : 0.4)
+            .accessibilityValue(Text(verbatim: item.badge))
+
+            Button {
+                withAnimation(.snappy) { pins.setPinned(!pinned, for: item.id) }
+            } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(pinned ? Palette.accent(scheme) : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 48, height: Self.rowHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(pinned ? "Unpin" : "Pin"))
+            .accessibilityValue(Text(verbatim: item.title))
+        }
+    }
+
+    @ViewBuilder
+    private func icon(_ item: WebExtensionMenuItem) -> some View {
+        if let image = item.icon {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+        } else {
+            Image(systemName: "puzzlepiece.extension")
+                .foregroundStyle(.secondary)
         }
     }
 }
