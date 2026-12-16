@@ -579,6 +579,12 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             noteVisit("button tapped: WebKit has no button for this tab", for: id)
         }
         popupAsked[id] = nil
+        // WebKit opens a popup only while it thinks none is open. A popup
+        // it still counts as open, though none of ours is on screen, would
+        // swallow the tap, so it's closed first.
+        if openPopups[id] == nil, let action = context.action(for: tab), action.presentsPopup {
+            action.closePopup()
+        }
         context.performAction(for: tab)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
@@ -589,6 +595,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
 
     /// When WebKit last asked to show an extension's popup.
     private var popupAsked: [UUID: Date] = [:]
+    /// Extensions whose popup is on screen now.
+    private var openPopups: [UUID: Date] = [:]
 
     /// The extension's options page, in a web view of its own.
     func optionsWebView(for id: UUID) -> WKWebView? {
@@ -1077,7 +1085,13 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             return
         }
         let size = id(of: context).flatMap { store.item($0)?.popupFit } ?? .fit
-        let popup = WebExtensionPopupController(content: content, webView: action.popupWebView, size: size)
+        let popup = WebExtensionPopupController(content: content, webView: action.popupWebView, size: size) { [weak self, weak action] in
+            // WebKit must hear the popup closed, or it ignores the next
+            // taps on the button.
+            action?.closePopup()
+            if let extensionID { self?.openPopups[extensionID] = nil }
+        }
+        if let extensionID { openPopups[extensionID] = Date() }
         popup.modalPresentationStyle = .pageSheet
         if let sheet = popup.sheetPresentationController {
             // Full height first: popups are made for a fixed desktop size
@@ -1192,11 +1206,13 @@ final class WebExtensionPopupController: UIViewController {
     private var designedWidth: Double = 0
     private var sheetWidth: Double = 0
     private var measuring: Task<Void, Never>?
+    private var onClose: (() -> Void)?
 
-    init(content: UIViewController, webView: WKWebView?, size: WebExtensionPopupSize) {
+    init(content: UIViewController, webView: WKWebView?, size: WebExtensionPopupSize, onClose: @escaping () -> Void) {
         self.content = content
         self.webView = webView
         self.size = size
+        self.onClose = onClose
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1244,6 +1260,13 @@ final class WebExtensionPopupController: UIViewController {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         measuring?.cancel()
+        // Gone for good (swiped down, or closed by the extension), not just
+        // covered by something else.
+        if isBeingDismissed || presentingViewController == nil {
+            let close = onClose
+            onClose = nil
+            close?()
+        }
     }
 
     /// With Z-Browser's own popup styles set aside: the popup's body width
