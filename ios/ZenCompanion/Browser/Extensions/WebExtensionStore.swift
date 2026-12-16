@@ -170,6 +170,7 @@ final class WebExtensionStore {
     func remove(_ id: UUID) {
         guard let item = item(id) else { return }
         if let url = packageURL(of: item) { try? FileManager.default.removeItem(at: url) }
+        SavedExtensionLog.remove(for: id)
         extensions.removeAll { $0.id == id }
         changed()
     }

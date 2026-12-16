@@ -90,7 +90,7 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertNil(background["scripts"])
         XCTAssertEqual(background["page"] as? String, "js/zbrowser-background.html")
         let page = try String(contentsOf: folder.appendingPathComponent("js/zbrowser-background.html"), encoding: .utf8)
-        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><script src="/zbrowser-worker-env.js"></script><script src="/js/bg.js"></script>"#))
+        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/zbrowser-worker-env.js"></script><script src="/js/bg.js"></script>"#))
         let environment = try String(contentsOf: folder.appendingPathComponent("zbrowser-worker-env.js"), encoding: .utf8)
         XCTAssertTrue(environment.contains(#"["/js/"][0]"#))
         // Again changes nothing.
@@ -124,7 +124,7 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertNil(background["type"])
         XCTAssertNil(background["service_worker"])
         let page = try String(contentsOf: folder.appendingPathComponent("zbrowser-background.html"), encoding: .utf8)
-        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><script src="/zbrowser-worker-env.js"></script><script type="module" src="/bg.js"></script>"#))
+        XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/zbrowser-worker-env.js"></script><script type="module" src="/bg.js"></script>"#))
     }
 
     func testFirefoxBackgroundScriptsWinOverTheWorker() throws {

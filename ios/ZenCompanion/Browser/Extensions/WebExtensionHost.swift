@@ -71,7 +71,46 @@ enum ExtensionErrorLog: Equatable {
     case unavailable
 }
 
-/// Loads a page and says when it's there, or that it didn't come in 5 s.
+/// The last error log read in full, per extension, so it survives a quit
+/// and still shows while the extension's pages don't answer.
+enum SavedExtensionLog {
+    private struct Line: Codable {
+        let time: Date?
+        let place: String
+        let message: String
+    }
+    private struct Copy: Codable {
+        let savedAt: Date
+        let lines: [Line]
+    }
+
+    private static func key(_ id: UUID) -> String { "extensionErrorLog.\(id.uuidString)" }
+
+    static func save(_ entries: [ExtensionErrorEntry], for id: UUID) {
+        let lines = entries.prefix(80).map { Line(time: $0.time, place: $0.place, message: $0.message) }
+        let copy = Copy(savedAt: Date(), lines: Array(lines))
+        if let data = try? JSONEncoder().encode(copy) {
+            UserDefaults.standard.set(data, forKey: key(id))
+        }
+    }
+
+    /// The saved lines and when they were saved, or nil.
+    static func load(for id: UUID) -> (savedAt: Date, entries: [ExtensionErrorEntry])? {
+        guard let data = UserDefaults.standard.data(forKey: key(id)),
+              let copy = try? JSONDecoder().decode(Copy.self, from: data)
+        else { return nil }
+        let entries = copy.lines.enumerated().map { index, line in
+            ExtensionErrorEntry(id: -5000 - index, time: line.time, place: line.place, message: line.message)
+        }
+        return (copy.savedAt, entries)
+    }
+
+    static func remove(for id: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(id))
+    }
+}
+
+/// Loads a page and says when it's there, or that it didn't come in 12 s.
 @MainActor
 private final class ExtensionPageLoader: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<Bool, Never>?
@@ -82,7 +121,9 @@ private final class ExtensionPageLoader: NSObject, WKNavigationDelegate {
             self.continuation = continuation
             webView.load(URLRequest(url: url))
             Task { [weak self] in
-                try? await Task.sleep(for: .seconds(5))
+                // A heavy extension's process can be busy for a while
+                // right after launch.
+                try? await Task.sleep(for: .seconds(12))
                 self?.finish(false)
             }
         }
@@ -702,10 +743,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     func errorLog(for id: UUID) async -> ExtensionErrorLog {
         guard let context = contexts[id] else { return .unavailable }
         var fromWebKit: [ExtensionErrorEntry] = []
+        var seen = Set<String>()
         for (index, visit) in (siteVisits[id] ?? []).reversed().enumerated() {
             fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Z-Browser", message: visit.message))
+            seen.insert("Z-Browser|\(visit.message)")
         }
-        var seen = Set<String>()
         func addWebKit(_ place: String, _ message: String) {
             guard !message.isEmpty, seen.insert("\(place)|\(message)").inserted else { return }
             fromWebKit.append(ExtensionErrorEntry(id: -1 - fromWebKit.count, time: nil, place: place, message: message))
@@ -724,10 +766,18 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         case .missing: return fromWebKit.isEmpty ? .notRecorded : .entries(fromWebKit)
         case .failed:
             // Its own log is kept in its pages; when they don't answer, the
-            // extension's process is busy or stuck.
-            fromWebKit.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Z-Browser",
+            // extension's process is busy or stuck. The copy saved the last
+            // time it answered fills in, after what's new since.
+            var shown = fromWebKit
+            if let saved = SavedExtensionLog.load(for: id) {
+                let time = saved.savedAt.formatted(date: .abbreviated, time: .standard)
+                shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Z-Browser",
+                    message: "the lines below this one were saved at \(time)"), at: shown.count)
+                shown += saved.entries.filter { seen.insert("\($0.place)|\($0.message)").inserted }
+            }
+            shown.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Z-Browser",
                 message: "couldn\u{2019}t read the extension\u{2019}s own log: its pages don\u{2019}t answer (busy or stuck)"), at: 0)
-            return .entries(fromWebKit)
+            return .entries(shown)
         case .ran(let result): value = result
         }
         let rows = value as? [[Any]] ?? []
@@ -741,6 +791,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             let time = (row[0] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
             return ExtensionErrorEntry(id: index, time: time, place: row[1] as? String ?? "", message: message)
         }
+        // Kept for the next launch, and for when its pages don't answer.
+        SavedExtensionLog.save(logged + fromWebKit, for: id)
         return .entries(logged + fromWebKit)
     }
 
@@ -761,6 +813,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     func clearErrorLog(for id: UUID) async {
         backgroundLoadErrors[id] = nil
         siteVisits[id] = nil
+        SavedExtensionLog.remove(for: id)
         _ = await runInErrorsPage(of: id, ExtensionCompatLayer.clearScript)
     }
 
