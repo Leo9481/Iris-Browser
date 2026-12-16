@@ -1669,6 +1669,41 @@ enum ExtensionCompatLayer {
             heldReload.__zbrowser = true;
             defineOn(runtime, "reload", heldReload);
           }
+          // A popup that can't see the tab it was opened on shows nothing for
+          // it ("not a website"). Notes what the active-tab lookup returned
+          // when it isn't a usable website address: no addresses noted.
+          if (isExtensionPage && !isBackgroundPage) {
+            var queryNotes = 0;
+            [g.browser, g.chrome].forEach(function (candidate) {
+              try {
+                var tabs = candidate && candidate.tabs;
+                if (!tabs || typeof tabs.query !== "function" || tabs.query.__zbrowser) return;
+                var origQuery = tabs.query;
+                var watchedQuery = function (info) {
+                  var result = origQuery.apply(this && this !== g ? this : tabs, arguments);
+                  try {
+                    if (info && info.active === true && result && typeof result.then === "function") {
+                      result.then(function (found) {
+                        if (queryNotes >= 4) return;
+                        var tab = found && found[0];
+                        var address = tab && typeof tab.url === "string" ? tab.url : "";
+                        if (/^https?:\/\/[^\/]/.test(address)) return;
+                        queryNotes++;
+                        var where = String(location.pathname || "").slice(0, 60);
+                        report("tabs.query for the active tab from " + where + ": "
+                          + (!tab ? (found && found.length === 0 ? "no tab" : "nothing back")
+                            : "tab " + tab.id + " in window " + tab.windowId + ", private " + (tab.incognito ? "yes" : "no")
+                              + ", address " + (address ? address.split(":")[0] + " (not a website)" : "hidden")));
+                      }, function () {});
+                    }
+                  } catch (e) {}
+                  return result;
+                };
+                watchedQuery.__zbrowser = true;
+                defineOn(tabs, "query", watchedQuery);
+              } catch (e) {}
+            });
+          }
         }
         if (api.extension) {
           fill(api.extension, "isAllowedFileSchemeAccess", resolved(false));
