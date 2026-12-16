@@ -302,6 +302,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             }
             backgroundLoadErrors[id] = nil
             backgroundStarts[id] = nil
+            lastBeat[id] = nil
+            checkedSilence.remove(id)
             try? controller.unload(context)
             contexts[id] = nil
             loadedStamps[id] = nil
@@ -1138,14 +1140,20 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         for extensionContext: WKWebExtensionContext,
         replyHandler: @escaping (Any?, (any Error)?) -> Void
     ) {
-        guard applicationIdentifier == ExtensionCompatLayer.logApplication,
-              let body = message as? [String: Any], let text = body["zbrowserLog"] as? String,
-              let id = contexts.first(where: { $0.value === extensionContext })?.key
-        else {
+        let refuse = {
             replyHandler(nil, NSError(domain: "ZBrowserNativeMessaging", code: 1,
                                       userInfo: [NSLocalizedDescriptionKey: "No app answers this message."]))
+        }
+        guard applicationIdentifier == ExtensionCompatLayer.logApplication,
+              let body = message as? [String: Any],
+              let id = contexts.first(where: { $0.value === extensionContext })?.key
+        else { return refuse() }
+        if body["zbrowserBeat"] != nil {
+            noteBeat(of: id)
+            replyHandler(nil, nil)
             return
         }
+        guard let text = body["zbrowserLog"] as? String else { return refuse() }
         let time = (body["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
         SavedExtensionLog.appendLive(place: body["where"] as? String ?? "", message: text, time: time, for: id)
         replyHandler(nil, nil)
@@ -1295,6 +1303,78 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         forExtensionContext context: WKWebExtensionContext
     ) {
         state.actionRevision += 1
+    }
+
+    // MARK: - Stuck backgrounds
+
+    /// When each background's last beat came: the layer sends one every 10 s.
+    private var lastBeat: [UUID: Date] = [:]
+    /// Silences already checked and found harmless (the background was let
+    /// go while idle): not checked again until it beats again.
+    private var checkedSilence: Set<UUID> = []
+    private var checking: Set<UUID> = []
+    private var guardTask: Task<Void, Never>?
+
+    /// No beat for this long, and its pages don't load: stuck.
+    private static let silenceLimit: TimeInterval = 40
+
+    private func noteBeat(of id: UUID) {
+        lastBeat[id] = Date()
+        checkedSilence.remove(id)
+        guard guardTask == nil else { return }
+        guardTask = Task { @MainActor [weak self] in
+            var lastTick = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard let self else { return }
+                let now = Date()
+                // Asleep in the background: nothing beat meanwhile, which
+                // says nothing about being stuck. Count from now.
+                if now.timeIntervalSince(lastTick) > 25 || UIApplication.shared.applicationState != .active {
+                    for id in self.lastBeat.keys { self.lastBeat[id] = now }
+                    lastTick = now
+                    continue
+                }
+                lastTick = now
+                for (id, beat) in self.lastBeat
+                where now.timeIntervalSince(beat) > Self.silenceLimit
+                    && !self.checking.contains(id) && !self.checkedSilence.contains(id) {
+                    await self.checkSilence(of: id, since: beat)
+                }
+            }
+        }
+    }
+
+    /// A background gone quiet is either let go by WebKit while idle, or
+    /// stuck in its own code, which keeps the phone busy and warm. Stuck,
+    /// its process can't load a page either: the errors page tells which.
+    private func checkSilence(of id: UUID, since beat: Date) async {
+        guard contexts[id] != nil else { return }
+        checking.insert(id)
+        let run = await runInErrorsPage(of: id, "return 1")
+        checking.remove(id)
+        guard lastBeat[id] == beat else { return }
+        if case .failed = run {
+            turnOffStuck(id)
+        } else {
+            checkedSilence.insert(id)
+        }
+    }
+
+    private func turnOffStuck(_ id: UUID) {
+        guard let item = store.item(id), item.enabled else { return }
+        lastBeat[id] = nil
+        SavedExtensionLog.appendLive(
+            place: "Iris",
+            message: "Turned off: its background stopped answering for over \(Int(Self.silenceLimit)) seconds, which keeps the phone busy and warm.",
+            time: Date(),
+            for: id
+        )
+        store.setEnabled(false, for: id)
+        OpenPagesStore.shared.active?.model.showNotice(
+            String(localized: "\(item.name) froze and was turned off. Turn it back on in Settings \u{203A} Extensions."),
+            symbol: "puzzlepiece.extension"
+        )
     }
 
     // MARK: - Asking and showing

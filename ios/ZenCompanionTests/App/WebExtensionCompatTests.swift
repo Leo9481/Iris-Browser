@@ -328,6 +328,57 @@ final class WebExtensionCompatTests: XCTestCase {
 
     // MARK: - The script
 
+    func testTheExtensionDoesntSeeNativeMessagingAndTheLogIsThrottled() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var sent = [], timers = [];
+        var setTimeout = function (f) { f(); return 1; }, clearTimeout = function () {};
+        var setInterval = function (f) { timers.push(f); return 1; };
+        var chrome = {
+          runtime: {
+            id: "x",
+            getManifest: function () { return { permissions: ["storage", "nativeMessaging", "scripting"] }; },
+            sendNativeMessage: function (app, body) { sent.push([app, body]); return Promise.resolve(); },
+            connectNative: function () {}
+          },
+          permissions: {
+            contains: function () { return Promise.resolve(true); },
+            getAll: function () { return Promise.resolve({ permissions: ["storage", "nativeMessaging"], origins: [] }); }
+          }
+        };
+        """)
+        context.evaluateScript(ExtensionCompatLayer.script)
+        XCTAssertNil(context.exception)
+        let checks = """
+        var out = {};
+        out.dispose = typeof Symbol.dispose === "symbol" && typeof Symbol.asyncDispose === "symbol";
+        out.hidden = chrome.runtime.sendNativeMessage === undefined && chrome.runtime.connectNative === undefined;
+        out.manifest = chrome.runtime.getManifest().permissions.join(",");
+        out.world = chrome.scripting && chrome.scripting.ExecutionWorld.MAIN;
+        chrome.permissions.contains({ permissions: ["nativeMessaging"] }).then(function (v) { out.native = v; });
+        chrome.permissions.contains({ permissions: ["storage"] }).then(function (v) { out.storage = v; });
+        chrome.permissions.getAll().then(function (v) { out.all = v.permissions.join(","); });
+        for (var i = 0; i < 200; i++) __zbrowserReport("the same failure");
+        for (var j = 0; j < 100; j++) __zbrowserReport("failure " + j);
+        out.lines = sent.filter(function (s) { return s[1].zbrowserLog; }).length;
+        out.beat = sent.some(function (s) { return s[1].zbrowserBeat; }) && timers.length > 0;
+        out.onlyLog = sent.every(function (s) { return s[0] === "zbrowser.log"; });
+        """
+        context.evaluateScript(checks)
+        XCTAssertNil(context.exception)
+        let out = try XCTUnwrap(context.objectForKeyedSubscript("out"))
+        XCTAssertTrue(out.forProperty("dispose").toBool())
+        XCTAssertTrue(out.forProperty("hidden").toBool())
+        XCTAssertEqual(out.forProperty("manifest").toString(), "storage,scripting")
+        XCTAssertEqual(out.forProperty("world").toString(), "MAIN", "a stand-in when scripting isn't granted")
+        XCTAssertFalse(out.forProperty("native").toBool())
+        XCTAssertTrue(out.forProperty("storage").toBool())
+        XCTAssertEqual(out.forProperty("all").toString(), "storage")
+        XCTAssertEqual(out.forProperty("lines").toInt32(), 30, "the same line once, at most 30 a minute")
+        XCTAssertTrue(out.forProperty("beat").toBool(), "the background beats")
+        XCTAssertTrue(out.forProperty("onlyLog").toBool())
+    }
+
     func testMissingFeaturesGetStandInsAndBlockingListenersJustWatch() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""

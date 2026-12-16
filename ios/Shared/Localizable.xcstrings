@@ -54178,6 +54178,52 @@
           }
         }
       }
+    },
+    "%@ froze and was turned off. Turn it back on in Settings › Extensions.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hing fest und wurde ausgeschaltet. Unter Einstellungen › Erweiterungen kannst du es wieder einschalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se bloqueó y se ha desactivado. Vuelve a activarla en Ajustes › Extensiones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ s’est bloquée et a été désactivée. Réactivez-la dans Réglages › Extensions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ si è bloccata ed è stata disattivata. Riattivala in Impostazioni › Estensioni."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ travou e foi desativada. Ative-a de novo em Ajustes › Extensões."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ зависло и было отключено. Включите его снова в Настройки › Расширения."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已卡住，已被关闭。可在“设置 › 扩展”中重新打开。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
