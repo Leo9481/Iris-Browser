@@ -1068,6 +1068,9 @@ enum ExtensionCompatLayer {
       // storing each one keeps the phone busy. The same line is kept once a
       // minute, and at most 30 lines a minute.
       var seenAt = {}, seenCount = 0, minuteStart = 0, inMinute = 0, leftOut = 0;
+      // Every line, kept or not, for the beat: a flood of them is a sign of
+      // an extension looping on a failure.
+      var reportedSinceBeat = 0;
       function admitted(text, now) {
         if (now - minuteStart > 60000) {
           var dropped = leftOut;
@@ -1088,6 +1091,7 @@ enum ExtensionCompatLayer {
       function report(message) {
         var entry = { time: Date.now(), where: where, message: String(message).slice(0, 2000) };
         g.__zbrowserLastError = entry.message;
+        reportedSinceBeat++;
         if (!admitted(entry.message, entry.time)) return;
         store(entry);
       }
@@ -1123,12 +1127,26 @@ enum ExtensionCompatLayer {
       g.__zbrowserReport = report;
       // A beat to the app every 10 s from the background, for as long as it
       // runs: one that stops coming while its pages don't load either means
-      // it's stuck, and the app stops it.
+      // it's stuck, and the app stops it. Each beat says how busy the thread
+      // was: how late a 1 s timer ran, added up, and how many lines it
+      // logged. Busy for most of a minute, the app asks whether to turn it
+      // off.
       var inWorker = typeof WorkerGlobalScope !== "undefined" && g instanceof WorkerGlobalScope;
       if (!inWorker && (isBackgroundPage || /(^|\/)zbrowser-background\.html$/.test(where))) {
         try {
-          toApp({ zbrowserBeat: true });
-          setInterval(function () { toApp({ zbrowserBeat: true }); }, 10000);
+          var busyMs = 0, lastTick = Date.now();
+          setInterval(function () {
+            var now = Date.now(), late = now - lastTick - 1000;
+            lastTick = now;
+            // Longer than that, the process was asleep, not busy.
+            if (late > 0 && late < 30000) busyMs += late;
+          }, 1000);
+          toApp({ zbrowserBeat: true, busy: 0, lines: 0 });
+          setInterval(function () {
+            toApp({ zbrowserBeat: true, busy: busyMs, lines: reportedSinceBeat });
+            busyMs = 0;
+            reportedSinceBeat = 0;
+          }, 10000);
         } catch (e) {}
       }
 

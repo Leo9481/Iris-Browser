@@ -328,6 +328,15 @@ final class WebExtensionCompatTests: XCTestCase {
 
     // MARK: - The script
 
+    func testABackgroundBusyForMostOfAMinuteIsFlagged() {
+        let calm = Array(repeating: (busy: 800.0, lines: 2), count: 6)
+        XCTAssertFalse(WebExtensionHost.isBusy(calm))
+        XCTAssertFalse(WebExtensionHost.isBusy(Array(repeating: (busy: 9_000.0, lines: 0), count: 4)), "under a minute yet")
+        XCTAssertTrue(WebExtensionHost.isBusy(calm + Array(repeating: (busy: 6_000.0, lines: 0), count: 5)))
+        XCTAssertTrue(WebExtensionHost.isBusy(Array(repeating: (busy: 0.0, lines: 120), count: 5)), "a flood of log lines")
+        XCTAssertFalse(WebExtensionHost.isBusy(Array(repeating: (busy: 4_000.0, lines: 50), count: 5)))
+    }
+
     func testTheExtensionDoesntSeeNativeMessagingAndTheLogIsThrottled() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
@@ -361,7 +370,7 @@ final class WebExtensionCompatTests: XCTestCase {
         for (var i = 0; i < 200; i++) __zbrowserReport("the same failure");
         for (var j = 0; j < 100; j++) __zbrowserReport("failure " + j);
         out.lines = sent.filter(function (s) { return s[1].zbrowserLog; }).length;
-        out.beat = sent.some(function (s) { return s[1].zbrowserBeat; }) && timers.length > 0;
+        out.beat = sent.some(function (s) { return s[1].zbrowserBeat; }) && timers.length >= 2;
         out.onlyLog = sent.every(function (s) { return s[0] === "zbrowser.log"; });
         """
         context.evaluateScript(checks)
