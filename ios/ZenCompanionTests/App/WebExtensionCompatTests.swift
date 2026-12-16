@@ -328,6 +328,7 @@ final class WebExtensionCompatTests: XCTestCase {
 
     // MARK: - The script
 
+    @available(iOS 18.4, *)
     func testABackgroundBusyForMostOfAMinuteIsFlagged() {
         let calm = Array(repeating: (busy: 800.0, lines: 2), count: 6)
         XCTAssertFalse(WebExtensionHost.isBusy(calm))
