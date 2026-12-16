@@ -1,16 +1,19 @@
+# Backup of ios-unsigned-ipa.yml for when GitHub's Apple-chip Macs are
+# all taken: the same .ipa, built on an Intel Mac with the newest Xcode 26.
+# Started by hand only. LEGACY_SDK leaves out what needs the iOS 27 SDK
+# (the iPhone Duo fold in the page grid, iOS 27's download scheduling), so
+# use the main workflow's .ipa for releases. No unit tests here.
+#
 # Builds an unsigned .ipa of the iOS app on a GitHub macOS runner.
 # No certificates or provisioning profiles: the .ipa is signed on-device
 # (FlareStore or similar) when it is installed.
-name: iOS unsigned IPA
+name: iOS unsigned IPA (Intel backup)
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ios-ipa-${{ github.ref }}
+  group: ios-ipa-intel-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,9 +51,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: ${{ fromJSON(needs.changes.outputs.app == 'true' && '["ipa","tests"]' || '["ipa"]') }}
-    # The Xcode 27 image: the iOS 27.1 SDK has the iPhone Duo layout APIs.
-    runs-on: xcode-27
+        role: ["ipa"]
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       # ipa: the device's engines and the .ipa. tests: the simulator's
@@ -64,8 +66,11 @@ jobs:
 
       # Pinned, not the image's default: a new default Xcode arrives only
       # when it is chosen here.
-      - name: Select Xcode 27.1
-        run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Select the newest Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -213,6 +218,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) LEGACY_SDK' \
             | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/xcodebuild.log"
 
@@ -226,8 +232,8 @@ jobs:
           mkdir -p "$PKG/Payload"
           cp -R "$APP" "$PKG/Payload/"
           SHORT_SHA="${GITHUB_SHA::7}"
-          echo "IPA_NAME=ZenCompanion-unsigned-$SHORT_SHA.ipa" >> "$GITHUB_ENV"
-          (cd "$PKG" && zip -qry "$GITHUB_WORKSPACE/ZenCompanion-unsigned-$SHORT_SHA.ipa" Payload)
+          echo "IPA_NAME=ZenCompanion-unsigned-$SHORT_SHA-intel.ipa" >> "$GITHUB_ENV"
+          (cd "$PKG" && zip -qry "$GITHUB_WORKSPACE/ZenCompanion-unsigned-$SHORT_SHA-intel.ipa" Payload)
           ls -lh "$GITHUB_WORKSPACE"/*.ipa
 
       - name: Upload .ipa artifact
@@ -244,7 +250,8 @@ jobs:
       # warning (it shows in English); the .xcloc bundles are kept as an
       # artifact for translating. Never fails the build.
       - name: Check translations
-        if: matrix.role == 'ipa'
+        # The main build checks these; slow on Intel.
+        if: false
         run: |
           set -u
           LOC="$RUNNER_TEMP/localizations"
@@ -262,7 +269,8 @@ jobs:
           fi
 
       - name: Upload text for translation
-        if: matrix.role == 'ipa'
+        # The main build checks these; slow on Intel.
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: localizations
