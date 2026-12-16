@@ -11,21 +11,28 @@ private struct FrostedGlass<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
+        let classic = Palette.theme.isClassic
+        let tokens = Palette.tokens(scheme)
         content
             .background {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
-                    shape.fill(dark ? Color.black.opacity(0.22) : Color.white.opacity(0.38))
+                    // Classic keeps the neutral veil; the Iris themes tint
+                    // the glass with their dock colour, still see-through.
+                    if classic {
+                        shape.fill(dark ? Color.black.opacity(0.22) : Color.white.opacity(0.38))
+                    } else {
+                        shape.fill(tokens.dock.opacity(dark ? 0.62 : 0.5))
+                    }
                 }
             }
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [
-                            Color.white.opacity(dark ? 0.24 : 0.75),
-                            Color.white.opacity(dark ? 0.06 : 0.25),
-                        ],
+                        colors: classic
+                            ? [Color.white.opacity(dark ? 0.24 : 0.75), Color.white.opacity(dark ? 0.06 : 0.25)]
+                            : [tokens.rimTop, tokens.rim],
                         startPoint: .top,
                         endPoint: .bottom
                     ),

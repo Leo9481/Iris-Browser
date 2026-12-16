@@ -205,6 +205,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
                 if !addressEditing, !sideways {
                     overviewRow
+                        // Hidden, it keeps only the bar's height: its full
+                        // height would push the menu up off the bar.
+                        .frame(height: overviewShown ? nil : MiniBrowserChromeMetrics.navBarHeight, alignment: .bottom)
                         .opacity(overviewShown ? 1 : 0)
                         .allowsHitTesting(overviewShown)
                         .accessibilityHidden(!overviewShown)

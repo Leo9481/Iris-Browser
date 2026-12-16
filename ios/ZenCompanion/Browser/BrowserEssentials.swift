@@ -278,9 +278,14 @@ struct EssentialsPanel: View {
     /// same tint as before on top, and a soft shadow to lift it off them.
     private var panelBackground: some View {
         let shape = RoundedRectangle(cornerRadius: EssentialsLayout.cornerRadius, style: .continuous)
+        let classic = Palette.theme.isClassic
         return shape
             .fill(.regularMaterial)
-            .overlay(shape.fill(Palette.ink(scheme).opacity(scheme == .dark ? 0.10 : 0.06)))
+            // Classic: the old grey veil. Iris: the theme's dock tint and rim.
+            .overlay(shape.fill(classic
+                ? Palette.ink(scheme).opacity(scheme == .dark ? 0.10 : 0.06)
+                : Palette.tokens(scheme).dock.opacity(scheme == .dark ? 0.7 : 0.55)))
+            .glassRim(cornerRadius: EssentialsLayout.cornerRadius)
             .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 12, y: 4)
     }
 
