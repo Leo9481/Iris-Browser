@@ -1009,6 +1009,30 @@ enum ExtensionCompatLayer {
       var g = typeof globalThis !== "undefined" ? globalThis : self;
       if (g.__zbrowserCompat) return;
       g.__zbrowserCompat = true;
+      // Explicit resource management: WebKit doesn't have it yet, and code
+      // built with wasm-bindgen defines `[Symbol.dispose]` on its classes.
+      try {
+        if (typeof Symbol === "function") {
+          if (!Symbol.dispose) Object.defineProperty(Symbol, "dispose", { value: Symbol("Symbol.dispose") });
+          if (!Symbol.asyncDispose) Object.defineProperty(Symbol, "asyncDispose", { value: Symbol("Symbol.asyncDispose") });
+        }
+      } catch (e) {}
+      // The layer's own line to the app, taken before the extension's code
+      // runs: the extension itself doesn't see native messaging (there's no
+      // app on iOS for it to talk to).
+      var nativeSend = null;
+      try {
+        var nativeRuntime = [g.browser, g.chrome].map(function (a) { return a && a.runtime; })
+          .filter(function (r) { return r && typeof r.sendNativeMessage === "function"; })[0];
+        if (nativeRuntime) nativeSend = nativeRuntime.sendNativeMessage.bind(nativeRuntime);
+      } catch (e) {}
+      function toApp(body) {
+        if (!nativeSend) return;
+        try {
+          var sent = nativeSend("zbrowser.log", body);
+          if (sent && typeof sent.catch === "function") sent.catch(function () {});
+        } catch (e) {}
+      }
       var where = typeof document === "undefined"
         ? "background"
         : (location.pathname.replace(/^\//, "") || "page");
@@ -1040,9 +1064,37 @@ enum ExtensionCompatLayer {
         return String(v);
       }
 
+      // An extension can log the same failure hundreds of times a second;
+      // storing each one keeps the phone busy. The same line is kept once a
+      // minute, and at most 30 lines a minute.
+      var seenAt = {}, seenCount = 0, minuteStart = 0, inMinute = 0, leftOut = 0;
+      function admitted(text, now) {
+        if (now - minuteStart > 60000) {
+          var dropped = leftOut;
+          minuteStart = now; inMinute = 0; leftOut = 0;
+          if (seenCount > 500) { seenAt = {}; seenCount = 0; }
+          if (dropped > 0) {
+            inMinute++;
+            store({ time: now, where: where, message: dropped + " more lines like the ones above were left out in a minute" });
+          }
+        }
+        var key = text.slice(0, 300);
+        if ((seenAt[key] && now - seenAt[key] < 60000) || inMinute >= 30) { leftOut++; return false; }
+        if (!seenAt[key]) seenCount++;
+        seenAt[key] = now;
+        inMinute++;
+        return true;
+      }
       function report(message) {
         var entry = { time: Date.now(), where: where, message: String(message).slice(0, 2000) };
         g.__zbrowserLastError = entry.message;
+        if (!admitted(entry.message, entry.time)) return;
+        store(entry);
+      }
+      function store(entry) {
+        // A copy straight to the app, which keeps it even if this page's
+        // process hangs before it's stored here or read.
+        toApp({ zbrowserLog: entry.message, where: where, time: entry.time });
         try {
           if (typeof indexedDB === "undefined") return;
           var request = indexedDB.open("zbrowser-errors", 1);
@@ -1067,17 +1119,18 @@ enum ExtensionCompatLayer {
             tx.oncomplete = function () { db.close(); };
           };
         } catch (e) {}
-        // A copy straight to the app, which keeps it even if this page's
-        // process hangs before the line above is stored or read.
-        try {
-          var api = g.browser && g.browser.runtime ? g.browser : g.chrome;
-          if (api && api.runtime && typeof api.runtime.sendNativeMessage === "function") {
-            var sent = api.runtime.sendNativeMessage("zbrowser.log", { zbrowserLog: entry.message, where: where, time: entry.time });
-            if (sent && typeof sent.catch === "function") sent.catch(function () {});
-          }
-        } catch (e) {}
       }
       g.__zbrowserReport = report;
+      // A beat to the app every 10 s from the background, for as long as it
+      // runs: one that stops coming while its pages don't load either means
+      // it's stuck, and the app stops it.
+      var inWorker = typeof WorkerGlobalScope !== "undefined" && g instanceof WorkerGlobalScope;
+      if (!inWorker && (isBackgroundPage || /(^|\/)zbrowser-background\.html$/.test(where))) {
+        try {
+          toApp({ zbrowserBeat: true });
+          setInterval(function () { toApp({ zbrowserBeat: true }); }, 10000);
+        } catch (e) {}
+      }
 
       // Safari has no requestIdleCallback; extensions made for Chrome and
       // Firefox call it freely.
@@ -1801,6 +1854,73 @@ enum ExtensionCompatLayer {
         } catch (e) {}
       }
 
+      // The layer asks for nativeMessaging only for its own line to the app.
+      // To the extension it doesn't exist: an extension that sees it keeps
+      // trying to reach its desktop app, which iOS doesn't have.
+      function withoutNative(list) {
+        return Array.isArray(list) ? list.filter(function (name) { return name !== "nativeMessaging"; }) : list;
+      }
+      function hideNativeMessaging(api) {
+        var runtime = api.runtime;
+        ["sendNativeMessage", "connectNative"].forEach(function (name) {
+          try {
+            if (runtime[name] === undefined) return;
+            defineOn(runtime, name, undefined);
+            var proto = Object.getPrototypeOf(runtime);
+            if (proto && proto !== Object.prototype && proto[name] !== undefined) defineOn(proto, name, undefined);
+          } catch (e) {}
+        });
+        try {
+          var getManifest = runtime.getManifest;
+          if (typeof getManifest === "function" && !getManifest.__zbrowser) {
+            var shown = function () {
+              var m = getManifest.apply(runtime, arguments);
+              if (!m || !Array.isArray(m.permissions) || m.permissions.indexOf("nativeMessaging") < 0) return m;
+              var copy = {};
+              for (var key in m) copy[key] = m[key];
+              copy.permissions = withoutNative(m.permissions);
+              return copy;
+            };
+            shown.__zbrowser = true;
+            defineOn(runtime, "getManifest", shown);
+          }
+        } catch (e) {}
+        var permissions = api.permissions;
+        if (!permissions) return;
+        try {
+          var contains = permissions.contains;
+          if (typeof contains === "function" && !contains.__zbrowser) {
+            var checked = function (details, callback) {
+              var asksNative = details && Array.isArray(details.permissions) && details.permissions.indexOf("nativeMessaging") >= 0;
+              if (!asksNative) return contains.apply(permissions, arguments);
+              if (typeof callback === "function") later(callback, [false]);
+              return Promise.resolve(false);
+            };
+            checked.__zbrowser = true;
+            defineOn(permissions, "contains", checked);
+          }
+          var getAll = permissions.getAll;
+          if (typeof getAll === "function" && !getAll.__zbrowser) {
+            var listed = function (callback) {
+              var clean = function (all) {
+                if (!all || !Array.isArray(all.permissions)) return all;
+                var copy = {};
+                for (var key in all) copy[key] = all[key];
+                copy.permissions = withoutNative(all.permissions);
+                return copy;
+              };
+              if (typeof callback === "function") {
+                return getAll.call(permissions, function (all) { callback(clean(all)); });
+              }
+              var result = getAll.call(permissions);
+              return result && typeof result.then === "function" ? result.then(clean) : result;
+            };
+            listed.__zbrowser = true;
+            defineOn(permissions, "getAll", listed);
+          }
+        } catch (e) {}
+      }
+
       var patched = typeof WeakSet === "function" ? new WeakSet() : null;
       // WebKit may drop an API object nothing holds and make a new one,
       // without the layer's changes, the next time a page reads it. The
@@ -1865,6 +1985,7 @@ enum ExtensionCompatLayer {
             ARM: "arm", ARM64: "arm64", X86_32: "x86-32", X86_64: "x86-64", MIPS: "mips", MIPS64: "mips64"
           });
           wrapMessaging(runtime);
+          hideNativeMessaging(api);
           if (typeof runtime.reload === "function" && !runtime.reload.__zbrowser) {
             var origReload = runtime.reload;
             var heldReload = function () {
@@ -1919,6 +2040,18 @@ enum ExtensionCompatLayer {
         if (api.scripting) {
           fill(api.scripting, "ExecutionWorld", { ISOLATED: "ISOLATED", MAIN: "MAIN" });
           wrapExecuteScript(api.scripting);
+        } else if (asks("scripting")) {
+          // Not granted: its constants still exist, as code reads them as
+          // it loads; calls fail as they would without the permission.
+          fill(api, "scripting", {
+            ExecutionWorld: { ISOLATED: "ISOLATED", MAIN: "MAIN" },
+            executeScript: rejected("scripting isn't allowed for this extension"),
+            insertCSS: rejected("scripting isn't allowed for this extension"),
+            removeCSS: rejected("scripting isn't allowed for this extension"),
+            registerContentScripts: rejected("scripting isn't allowed for this extension"),
+            getRegisteredContentScripts: resolved([]),
+            unregisterContentScripts: resolved(undefined)
+          });
         }
         if (api.storage) {
           fill(api.storage, "managed", managedStorageArea());
