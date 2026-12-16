@@ -602,7 +602,9 @@ enum ExtensionCompatLayer {
     static func backgroundPage(original: String, isModule: Bool, chunks: [String] = []) -> String {
         let type = isModule ? " type=\"module\"" : ""
         let early = chunks.map { "<script src=\"/\($0)\"></script>" }.joined()
-        return "<!DOCTYPE html><html><head>\(tag)<script src=\"/\(workerEnvironmentName)\"></script>\(early)"
+        // With the viewport `addTag` gives every page, so tagging leaves it
+        // as written and it still reads as this version's.
+        return "<!DOCTYPE html><html><head>\(tag)\(viewport)<script src=\"/\(workerEnvironmentName)\"></script>\(early)"
             + "<script\(type) src=\"/\(original)\"></script></head><body></body></html>\n"
     }
 

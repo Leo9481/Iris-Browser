@@ -589,7 +589,16 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard let self, self.popupAsked[id] == nil else { return }
-            self.noteVisit("button tapped: WebKit didn\u{2019}t ask for a popup within 3 s", for: id)
+            // Whether WebKit began loading the popup page at all, and which
+            // of the extension's own pages it is.
+            let page: String
+            if let webView = context.action(for: tab)?.popupWebView {
+                let path = webView.url.map { $0.path + ($0.fragment.map { "#" + $0 } ?? "") } ?? "no address yet"
+                page = "popup page \(webView.isLoading ? "still loading" : "loaded") (\(path.prefix(80)))"
+            } else {
+                page = "no popup page made"
+            }
+            self.noteVisit("button tapped: WebKit didn\u{2019}t ask for a popup within 3 s; \(page)", for: id)
         }
     }
 
