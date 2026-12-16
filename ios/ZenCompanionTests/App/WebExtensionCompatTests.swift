@@ -127,6 +127,25 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertTrue(page.contains(#"<script src="/zbrowser-compat.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/zbrowser-worker-env.js"></script><script type="module" src="/bg.js"></script>"#))
     }
 
+    func testTheLayerAsksToMessageTheAppAndTheReviewHidesIt() throws {
+        let folder = try newFolder()
+        try Data(#"{"manifest_version":3,"permissions":["storage"]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: folder))
+        XCTAssertEqual(try manifest(in: folder)["permissions"] as? [String], ["storage", "nativeMessaging"], "added once")
+        XCTAssertTrue(ExtensionCompatLayer.isCurrent(in: folder))
+        XCTAssertEqual(ExtensionCompatLayer.authorPermissions(["storage", "nativeMessaging"], in: folder), ["storage"])
+
+        // Asked for by its authors: kept, and listed.
+        let own = try newFolder()
+        try Data(#"{"manifest_version":3,"permissions":["nativeMessaging"]}"#.utf8)
+            .write(to: own.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(try ExtensionCompatLayer.apply(to: own))
+        XCTAssertEqual(try manifest(in: own)["permissions"] as? [String], ["nativeMessaging"])
+        XCTAssertEqual(ExtensionCompatLayer.authorPermissions(["nativeMessaging"], in: own), ["nativeMessaging"])
+    }
+
     func testFirefoxBackgroundScriptsWinOverTheWorker() throws {
         let folder = try newFolder()
         try Data(#"{"manifest_version":3,"background":{"service_worker":"sw.js","scripts":["bg.js"]}}"#.utf8)

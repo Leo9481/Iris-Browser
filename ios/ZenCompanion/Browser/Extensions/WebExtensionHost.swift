@@ -107,6 +107,35 @@ enum SavedExtensionLog {
 
     static func remove(for id: UUID) {
         UserDefaults.standard.removeObject(forKey: key(id))
+        UserDefaults.standard.removeObject(forKey: liveKey(id))
+    }
+
+    // MARK: Lines sent to the app
+
+    private static func liveKey(_ id: UUID) -> String { "extensionLiveLog.\(id.uuidString)" }
+
+    /// Keeps a line the extension sent the app as it happened, newest last,
+    /// at most 60.
+    static func appendLive(place: String, message: String, time: Date, for id: UUID) {
+        var lines: [Line] = []
+        if let data = UserDefaults.standard.data(forKey: liveKey(id)),
+           let saved = try? JSONDecoder().decode([Line].self, from: data) {
+            lines = saved
+        }
+        lines.append(Line(time: time, place: place, message: String(message.prefix(2000))))
+        if let data = try? JSONEncoder().encode(Array(lines.suffix(60))) {
+            UserDefaults.standard.set(data, forKey: liveKey(id))
+        }
+    }
+
+    /// The lines sent to the app, newest first.
+    static func live(for id: UUID) -> [ExtensionErrorEntry] {
+        guard let data = UserDefaults.standard.data(forKey: liveKey(id)),
+              let lines = try? JSONDecoder().decode([Line].self, from: data)
+        else { return [] }
+        return lines.reversed().enumerated().map { index, line in
+            ExtensionErrorEntry(id: -9000 - index, time: line.time, place: line.place, message: line.message)
+        }
     }
 }
 
@@ -427,6 +456,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         }
         for name in item.grantedPermissions {
             context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission(rawValue: name))
+        }
+        // The layer's line out to the app's log. Messages to any other app
+        // go nowhere (see `sendMessage`).
+        if context.webExtension.requestedPermissions.contains(.nativeMessaging) {
+            context.setPermissionStatus(.grantedExplicitly, for: .nativeMessaging)
         }
         for text in item.grantedMatchPatterns {
             guard let pattern = try? WKWebExtension.MatchPattern(string: text) else { continue }
@@ -761,14 +795,20 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         for error in context.webExtension.errors {
             addWebKit("WebKit (manifest)", Self.describe(error))
         }
+        // What the extension sent the app as it ran: there even when its
+        // pages don't answer.
+        let live = SavedExtensionLog.live(for: id)
         let value: Any?
         switch await runInErrorsPage(of: id, ExtensionCompatLayer.readScript) {
-        case .missing: return fromWebKit.isEmpty ? .notRecorded : .entries(fromWebKit)
+        case .missing:
+            let all = live + fromWebKit
+            return all.isEmpty ? .notRecorded : .entries(all)
         case .failed:
             // Its own log is kept in its pages; when they don't answer, the
             // extension's process is busy or stuck. The copy saved the last
             // time it answered fills in, after what's new since.
-            var shown = fromWebKit
+            var shown = live + fromWebKit
+            for line in live { seen.insert("\(line.place)|\(line.message)") }
             if let saved = SavedExtensionLog.load(for: id) {
                 let time = saved.savedAt.formatted(date: .abbreviated, time: .standard)
                 shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Iris",
@@ -791,9 +831,13 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             let time = (row[0] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
             return ExtensionErrorEntry(id: index, time: time, place: row[1] as? String ?? "", message: message)
         }
+        // Lines the extension's own log already has aren't repeated.
+        let known = Set(logged.map { "\($0.place)|\($0.message)" })
+        let sentOnly = live.filter { !known.contains("\($0.place)|\($0.message)") }
+        let all = logged + sentOnly + fromWebKit
         // Kept for the next launch, and for when its pages don't answer.
-        SavedExtensionLog.save(logged + fromWebKit, for: id)
-        return .entries(logged + fromWebKit)
+        SavedExtensionLog.save(all, for: id)
+        return .entries(all)
     }
 
     private nonisolated static func describe(_ error: any Error) -> String {
@@ -919,7 +963,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             throw error
         }
         let review = ExtensionPermissionReview(
-            permissions: webExtension.requestedPermissions.map(\.rawValue),
+            permissions: ExtensionCompatLayer.authorPermissions(webExtension.requestedPermissions.map(\.rawValue), in: package),
             matchPatterns: webExtension.allRequestedMatchPatterns.map(\.string),
             optionalPermissions: webExtension.optionalPermissions.map(\.rawValue),
             optionalMatchPatterns: webExtension.optionalPermissionMatchPatterns.map(\.string)
@@ -1084,6 +1128,28 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
     }
 
     // MARK: - WKWebExtensionControllerDelegate
+
+    /// `runtime.sendNativeMessage`. The layer's log lines are kept; there is
+    /// no other app to talk to, so anything else is refused.
+    func webExtensionController(
+        _ controller: WKWebExtensionController,
+        sendMessage message: Any,
+        toApplicationWithIdentifier applicationIdentifier: String?,
+        for extensionContext: WKWebExtensionContext,
+        replyHandler: @escaping (Any?, (any Error)?) -> Void
+    ) {
+        guard applicationIdentifier == ExtensionCompatLayer.logApplication,
+              let body = message as? [String: Any], let text = body["zbrowserLog"] as? String,
+              let id = contexts.first(where: { $0.value === extensionContext })?.key
+        else {
+            replyHandler(nil, NSError(domain: "ZBrowserNativeMessaging", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "No app answers this message."]))
+            return
+        }
+        let time = (body["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
+        SavedExtensionLog.appendLive(place: body["where"] as? String ?? "", message: text, time: time, for: id)
+        replyHandler(nil, nil)
+    }
 
     func webExtensionController(
         _ controller: WKWebExtensionController, openWindowsFor extensionContext: WKWebExtensionContext
