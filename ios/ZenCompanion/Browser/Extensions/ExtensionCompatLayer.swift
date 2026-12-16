@@ -91,7 +91,16 @@ enum ExtensionCompatLayer {
         mark();
       }
       sweep(false);
-      try { setInterval(function () { sweep(true); }, 250); } catch (e) {}
+      // A site that puts the runtime back does so while it starts: four
+      // times a second for the first 15 s, then never again, so an open
+      // page doesn't keep the phone busy.
+      try {
+        var sweeps = 0;
+        var sweeper = setInterval(function () {
+          sweep(true);
+          if (++sweeps >= 60) clearInterval(sweeper);
+        }, 250);
+      } catch (e) {}
       try { document.addEventListener("DOMContentLoaded", function () { sweep(true); }); } catch (e) {}
       try { window.addEventListener("load", function () { sweep(true); }); } catch (e) {}
     })();
