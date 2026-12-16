@@ -179,7 +179,6 @@ private struct WebExtensionList: View {
 
 /// One extension in the list: its name and version, its switch, and a way
 /// in to its page.
-@available(iOS 18.4, *)
 /// One extension's pin switch, in the list of what the menu's row shows.
 private struct PinToggleRow: View {
     let id: UUID
@@ -203,6 +202,7 @@ private struct PinToggleRow: View {
     }
 }
 
+@available(iOS 18.4, *)
 private struct WebExtensionRow: View {
     let item: InstalledWebExtension
     let scheme: ColorScheme
