@@ -550,7 +550,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             return WebExtensionMenuItem(
                 id: item.id,
                 title: label,
-                icon: action.icon(for: CGSize(width: 24, height: 24)),
+                // Drawn at 28 pt in the menu's extension row.
+                icon: action.icon(for: CGSize(width: 32, height: 32)),
                 badge: action.badgeText,
                 isEnabled: action.isEnabled
             )

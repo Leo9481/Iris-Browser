@@ -67,7 +67,7 @@ struct SettingsSheet: View {
                 .padding(.top, 16)
                 .padding(.bottom, 28)
             }
-            .background(Palette.background(scheme).ignoresSafeArea())
+            .background(IrisBackground(sheet: true).ignoresSafeArea())
             .navigationTitle(Text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -104,9 +104,18 @@ struct SettingsSheet: View {
     /// Email and demo caption on a lift card.
     private func accountBadge(_ account: AccountSnapshot) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.6))
+            if Palette.theme.isClassic {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.6))
+            } else {
+                Text(verbatim: account.isDemo ? "D" : String(account.email.prefix(1)).uppercased())
+                    .zenFont(15, weight: .bold, design: .rounded)
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Palette.ctaFill(scheme), in: Circle())
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.isDemo ? String(localized: "demo.account_name") : account.email)
@@ -118,6 +127,15 @@ struct SettingsSheet: View {
                     Text("demo.account_caption")
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                } else if !Palette.theme.isClassic {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Palette.accent(scheme))
+                            .frame(width: 6, height: 6)
+                        Text("Zen Sync · Connected")
+                            .zenFont(12, design: .rounded)
+                            .foregroundStyle(Palette.ink(scheme).opacity(0.55))
+                    }
                 }
             }
 
@@ -309,7 +327,13 @@ struct SettingsSheet: View {
                         systemImage: "paintbrush",
                         scheme: scheme
                     ) {
-                        SettingsChevron(scheme: scheme)
+                        HStack(spacing: 8) {
+                            Text(verbatim: Palette.theme.title)
+                                .zenFont(15, design: .rounded)
+                                .foregroundStyle(Palette.theme.isClassic ? Palette.ink(scheme).opacity(0.5) : Palette.accent(scheme))
+                                .lineLimit(1)
+                            SettingsChevron(scheme: scheme)
+                        }
                     }
                 }
                 .buttonStyle(PressedButtonStyle())
@@ -629,7 +653,7 @@ struct SettingsSubpage<Content: View>: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
-        .background(Palette.background(scheme).ignoresSafeArea())
+        .background(IrisBackground(sheet: true).ignoresSafeArea())
         .navigationTitle(Text(title))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -832,6 +856,9 @@ private struct AppearanceSettingsPage: View {
 
     var body: some View {
         SettingsSubpage(title: "Appearance", scheme: scheme) {
+            SettingsSection(title: "Theme", scheme: scheme) {
+                ThemePicker()
+            }
             VStack(alignment: .leading, spacing: 6) {
                 SettingsToggleRow(
                     title: "Page behind the Dynamic Island",
@@ -2270,12 +2297,7 @@ struct SettingsSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .zenFont(13.5, weight: .semibold, design: .rounded)
-                .tracking(0)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.4))
-                .padding(.horizontal, 4)
-
+            IrisSectionLabel(title: title)
             content
         }
     }
@@ -2285,10 +2307,12 @@ struct SettingsHairline: View {
     let scheme: ColorScheme
 
     var body: some View {
+        // Starts where the row's text does: after the icon badge in the
+        // Iris themes, after the bare symbol in Classic.
         Rectangle()
-            .fill(Palette.ink(scheme).opacity(0.15))
-            .frame(height: 0.5)
-            .padding(.leading, 44)
+            .fill(Palette.theme.isClassic ? Palette.ink(scheme).opacity(0.15) : Palette.separator(scheme))
+            .frame(height: Palette.theme.isClassic ? 0.5 : 0.75)
+            .padding(.leading, Palette.theme.isClassic ? 44 : 56)
     }
 }
 
@@ -2330,10 +2354,14 @@ struct SettingsRow<Trailing: View>: View {
 
     private func label(tint: Color) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint.opacity(0.6))
-                .frame(width: 20, alignment: .center)
+            if Palette.theme.isClassic {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint.opacity(0.6))
+                    .frame(width: 20, alignment: .center)
+            } else {
+                IrisIconBadge(systemName: systemImage, tint: color)
+            }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -2360,10 +2388,8 @@ struct SettingsToggleRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-                    .frame(width: 20, alignment: .center)
+                // Switched on, the badge fills with its colour.
+                IrisIconBadge(systemName: systemImage, isOn: isOn)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
@@ -2415,8 +2441,15 @@ struct SettingsMenuValue: View {
                 .font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(Palette.ink(scheme).opacity(0.65))
+        .padding(.horizontal, Palette.theme.isClassic ? 0 : 10)
+        .padding(.vertical, Palette.theme.isClassic ? 0 : 5)
+        .background {
+            if !Palette.theme.isClassic {
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.liftStrong(scheme))
+            }
+        }
         // A bigger target than the words alone, so a tap near them counts.
-        .padding(.vertical, 10)
+        .padding(.vertical, Palette.theme.isClassic ? 10 : 5)
         .padding(.leading, 12)
         .contentShape(Rectangle())
     }

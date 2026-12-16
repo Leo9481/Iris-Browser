@@ -202,9 +202,7 @@ struct PrivateSignInRow: View {
         // the site as it is, whatever was chosen in another tab.
         let isOn = PrivateSignIns.shared.isOn(forHost: host)
         HStack(spacing: 12) {
-            Image(systemName: "person.badge.key")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "person.badge.key")
             VStack(alignment: .leading, spacing: 2) {
                 Text("Stay signed in")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -227,7 +225,7 @@ struct PrivateSignInRow: View {
                 )
             )
             .labelsHidden()
-            .tint(ink)
+            .tint(Palette.switchTint(ink: ink))
             .accessibilityLabel(Text("Stay signed in"))
         }
         .id(BrowsingData.site(of: host))

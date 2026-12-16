@@ -202,9 +202,7 @@ struct BackFlashMenuRow: View {
         // Read here, so the switch always shows the flash as it is.
         let isOn = model.backFlashOn
         HStack(spacing: 12) {
-            Image(systemName: isOn ? "flashlight.on.fill" : "flashlight.off.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: isOn ? "flashlight.on.fill" : "flashlight.off.fill", isOn: isOn)
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Back flash")
@@ -227,7 +225,7 @@ struct BackFlashMenuRow: View {
             .accessibilityLabel(Text("Show the flash button on the page"))
             Toggle("", isOn: Binding(get: { isOn }, set: { BackFlash.shared.set($0, for: model) }))
                 .labelsHidden()
-                .tint(ink)
+                .tint(Palette.switchTint(ink: ink))
                 .accessibilityLabel(Text("Back flash"))
         }
         .foregroundStyle(Color.primary)

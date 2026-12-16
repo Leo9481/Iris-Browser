@@ -19,6 +19,7 @@ struct ZenCompanionApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
+                .modifier(ThemeTint())
                 // Loads the switches and lists, and starts the weekly download.
                 .task { ContentBlocker.shared.start() }
                 // The browser VPN, if it was left on.

@@ -75,9 +75,7 @@ struct HistoryAutoDeleteRow: View {
         let site = HistoryAutoDelete.site(of: host)
         let isOn = site.map { HistoryAutoDelete.list.sites.contains($0) } ?? false
         HStack(spacing: 12) {
-            Image(systemName: "clock.badge.xmark")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "clock.badge.xmark")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Forget in history")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -98,7 +96,7 @@ struct HistoryAutoDeleteRow: View {
                 )
             )
             .labelsHidden()
-            .tint(ink)
+            .tint(Palette.switchTint(ink: ink))
             // A fresh switch for each site, never one still showing the last.
             .id(site)
         }

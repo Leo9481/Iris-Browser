@@ -59,6 +59,26 @@ private struct WebExtensionList: View {
                 }
             }
 
+            if !store.extensions.isEmpty {
+                SettingsSection(title: "Pinned in the menu", scheme: scheme) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(spacing: 0) {
+                            ForEach(store.extensions) { item in
+                                if item.id != store.extensions.first?.id {
+                                    SettingsHairline(scheme: scheme)
+                                }
+                                PinToggleRow(id: item.id, name: item.name, scheme: scheme)
+                            }
+                        }
+                        .liftCard(scheme)
+                        Text("Pinned extensions sit in a row at the bottom of the page menu. The rest are one tap away under the puzzle-piece button there.")
+                            .zenFont(12, design: .rounded)
+                            .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                            .padding(.horizontal, 4)
+                    }
+                }
+            }
+
             SettingsSection(title: "Add", scheme: scheme) {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
@@ -160,6 +180,29 @@ private struct WebExtensionList: View {
 /// One extension in the list: its name and version, its switch, and a way
 /// in to its page.
 @available(iOS 18.4, *)
+/// One extension's pin switch, in the list of what the menu's row shows.
+private struct PinToggleRow: View {
+    let id: UUID
+    let name: String
+    let scheme: ColorScheme
+
+    var body: some View {
+        let pins = PinnedExtensions.shared
+        Toggle(isOn: Binding(get: { pins.isPinned(id) }, set: { pins.setPinned($0, for: id) })) {
+            HStack(spacing: 12) {
+                IrisIconBadge(systemName: "pin", isOn: pins.isPinned(id))
+                Text(verbatim: name)
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme))
+                    .lineLimit(2)
+            }
+        }
+        .tint(Palette.accent(scheme))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 54)
+    }
+}
+
 private struct WebExtensionRow: View {
     let item: InstalledWebExtension
     let scheme: ColorScheme
@@ -260,6 +303,16 @@ private struct WebExtensionDetailPage: View {
                     isOn: Binding(
                         get: { store.item(id)?.enabled ?? false },
                         set: { store.setEnabled($0, for: id) }
+                    )
+                )
+                SettingsHairline(scheme: scheme)
+                SettingsToggleRow(
+                    title: "Pinned in the menu",
+                    systemImage: "pin",
+                    scheme: scheme,
+                    isOn: Binding(
+                        get: { PinnedExtensions.shared.isPinned(id) },
+                        set: { PinnedExtensions.shared.setPinned($0, for: id) }
                     )
                 )
                 SettingsHairline(scheme: scheme)

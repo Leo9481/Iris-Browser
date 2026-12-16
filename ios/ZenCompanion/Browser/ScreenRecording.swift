@@ -1048,10 +1048,8 @@ struct ScreenRecordingMenuRows: View {
         let isOn = recording.isRecording || recording.isStarting
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: isOn ? "record.circle.fill" : "record.circle")
-                    .font(.system(size: 16, weight: .semibold))
+                MenuRowIcon(systemName: isOn ? "record.circle.fill" : "record.circle", isOn: isOn)
                     .foregroundStyle(recording.isRecording ? Color.red : Color.primary)
-                    .frame(width: 24)
                     .contentTransition(.symbolEffect(.replace))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Record screen")
@@ -1080,24 +1078,21 @@ struct ScreenRecordingMenuRows: View {
 
             if !isOn {
                 HStack(spacing: 12) {
-                    Image(systemName: recording.includesMicrophone ? "mic.fill" : "mic.slash")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: recording.includesMicrophone ? "mic.fill" : "mic.slash", isOn: recording.includesMicrophone, small: true)
                         .contentTransition(.symbolEffect(.replace))
                     Text("Include microphone")
                         .zenFont(15, weight: .medium, design: .rounded)
                     Spacer(minLength: 8)
                     Toggle("Include microphone", isOn: $recording.includesMicrophone)
                         .labelsHidden()
-                        .tint(ink)
+                        .tint(Palette.switchTint(ink: ink))
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
 
                 HStack(spacing: 12) {
-                    Image(systemName: recording.includesCallSound ? "phone.fill" : "phone")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: recording.includesCallSound ? "phone.fill" : "phone", isOn: recording.includesCallSound, small: true)
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Include call sound")
@@ -1110,15 +1105,14 @@ struct ScreenRecordingMenuRows: View {
                     Spacer(minLength: 8)
                     Toggle("Include call sound", isOn: $recording.includesCallSound)
                         .labelsHidden()
-                        .tint(ink)
+                        .tint(Palette.switchTint(ink: ink))
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
 
                 HStack(spacing: 12) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: "slider.horizontal.3", small: true)
                     Text("Quality")
                         .zenFont(15, weight: .medium, design: .rounded)
                     Spacer(minLength: 8)
@@ -1149,6 +1143,7 @@ struct ScreenRecordingMenuRows: View {
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
             }
         }
     }
