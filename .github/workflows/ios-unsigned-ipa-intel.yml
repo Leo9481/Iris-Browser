@@ -1,0 +1,327 @@
+# Backup of ios-unsigned-ipa.yml for when GitHub's Apple-chip Macs are
+# all taken: the same .ipa, built on an Intel Mac with the newest Xcode 26.
+# Started by hand only. LEGACY_SDK leaves out what needs the iOS 27 SDK
+# (the iPhone Duo fold in the page grid, iOS 27's download scheduling), so
+# use the main workflow's .ipa for releases. No unit tests here.
+#
+# Builds an unsigned .ipa of the iOS app on a GitHub macOS runner.
+# No certificates or provisioning profiles: the .ipa is signed on-device
+# (FlareStore or similar) when it is installed.
+name: iOS unsigned IPA (Intel backup)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ipa-intel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The unit tests run on every push to main and on every pull request,
+  # except one that changes only text and images (README, docs,
+  # screenshots): no code changed, so they would test the same thing.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.check.outputs.app }}
+    steps:
+      - name: Check whether the app changed
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          app=true
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate -q '.[].filename')
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '\.md$|^\.github/assets/|^LICENSE$'; then
+              app=false
+            fi
+          fi
+          echo "Tests run: $app"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+
+  # Two machines side by side: one builds the .ipa, the other runs the unit
+  # tests. One after the other, the tests took two thirds of the time, and
+  # booting their simulator early slowed every other step down instead.
+  build:
+    needs: changes
+    name: ${{ matrix.role == 'ipa' && 'build' || 'tests' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ["ipa"]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      # ipa: the device's engines and the .ipa. tests: the simulator's
+      # engines and the unit tests.
+      ROLE: ${{ matrix.role }}
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned, not the image's default: a new default Xcode arrives only
+      # when it is chosen here.
+      - name: Select the newest Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # Dark mode for websites. Pinned version, checked against npm's own
+      # integrity hash, so the build only ever bundles this exact file.
+      - name: Fetch Dark Reader (MIT)
+        env:
+          DARKREADER_VERSION: "4.9.135"
+          DARKREADER_SHA512: "h/gmS/KzY8HgmsgOSFh7ssJnsC5ymuhIwZqxksPKCS1K400OUJyjDPZN1L2YIrzX+oezhVUNnCDZPfmPUvdJNA=="
+        run: |
+          set -euo pipefail
+          TGZ="$RUNNER_TEMP/darkreader.tgz"
+          curl -fsSL -o "$TGZ" "https://registry.npmjs.org/darkreader/-/darkreader-$DARKREADER_VERSION.tgz"
+          ACTUAL=$(openssl dgst -sha512 -binary "$TGZ" | base64 | tr -d '\n')
+          if [ "$ACTUAL" != "$DARKREADER_SHA512" ]; then
+            echo "Dark Reader download does not match its pinned hash"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/darkreader"
+          tar -xzf "$TGZ" -C "$RUNNER_TEMP/darkreader"
+          mkdir -p ZenCompanion/Vendor
+          cp "$RUNNER_TEMP/darkreader/package/darkreader.js" ZenCompanion/Vendor/darkreader.js
+          cp "$RUNNER_TEMP/darkreader/package/LICENSE" ZenCompanion/Vendor/darkreader-LICENSE.txt || true
+          ls -lh ZenCompanion/Vendor
+
+      - name: Build the ad-block engine (Brave's adblock-rust, MPL-2.0)
+        working-directory: rust/zb-adblock
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        run: |
+          set -euo pipefail
+          # The device's copy for the .ipa, the simulator's for the tests.
+          if [ "$ROLE" = "ipa" ]; then
+            TARGET=aarch64-apple-ios; OUT=adblock
+          else
+            TARGET=aarch64-apple-ios-sim; OUT=adblock-sim
+          fi
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          cargo build --release --target "$TARGET"
+          mkdir -p "../../ios/ZenCompanion/Vendor/$OUT"
+          cp "target/$TARGET/release/libzb_adblock.a" "../../ios/ZenCompanion/Vendor/$OUT/"
+          ls -lh "../../ios/ZenCompanion/Vendor/$OUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: false
+
+      - name: Build the VPN engine (wireguard-go, MIT)
+        working-directory: go/zbwg
+        run: |
+          set -euo pipefail
+          # go.mod and go.sum are committed: a build whose modules differ
+          # from them (or that would need tidying) fails instead of
+          # quietly picking up something else.
+          go mod tidy -diff
+          go mod verify
+          if [ "$ROLE" = "tests" ]; then
+            # The bridge's own tests, on this Mac, before cross-compiling.
+            go vet ./...
+            go test ./...
+          fi
+          export CGO_ENABLED=1 GOOS=ios GOARCH=arm64
+          if [ "$ROLE" = "ipa" ]; then
+            SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+            export CC="$(xcrun --sdk iphoneos -f clang)"
+            export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=17.0"
+            export CGO_LDFLAGS="$CGO_CFLAGS"
+            OUT=wireguard
+          else
+            # The simulator's copy, for the unit tests.
+            SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+            export CC="$(xcrun --sdk iphonesimulator -f clang)"
+            export CGO_CFLAGS="-isysroot $SDK -target arm64-apple-ios17.0-simulator"
+            export CGO_LDFLAGS="$CGO_CFLAGS"
+            OUT=wireguard-sim
+          fi
+          go build -trimpath -ldflags=-w -buildmode=c-archive -o "$OUT/libzbwg.a" .
+          mkdir -p "../../ios/ZenCompanion/Vendor/$OUT"
+          cp "$OUT/libzbwg.a" "../../ios/ZenCompanion/Vendor/$OUT/"
+          ls -lh "../../ios/ZenCompanion/Vendor/$OUT"
+
+      - name: Build uBlock Origin scriptlets (GPLv3)
+        # From a pinned uBO release. A failure leaves scriptlets out of this
+        # build (with a warning) instead of failing it.
+        env:
+          UBO_VERSION: "1.77.4"
+        run: |
+          set -u
+          if git clone --quiet --depth 1 --branch "$UBO_VERSION" https://github.com/gorhill/uBlock.git "$RUNNER_TEMP/uBlock" && node ../scripts/build-scriptlets.mjs "$RUNNER_TEMP/uBlock" ZenCompanion/Vendor/scriptlets.json; then
+            ls -lh ZenCompanion/Vendor/scriptlets.json
+          else
+            echo "::warning::Could not build uBO scriptlets; building without them"
+            rm -f ZenCompanion/Vendor/scriptlets.json
+          fi
+
+      - name: Fetch filter lists (uBlock Origin, Peter Lowe, HaGeZi)
+        # Bundled so a fresh install blocks with them at once; the app
+        # downloads newer copies weekly. A failed download leaves the list
+        # out of this build instead of failing it.
+        run: |
+          set -u
+          mkdir -p ZenCompanion/Vendor/filters
+          for pair in ublock-filters:filters ublock-badware:badware ublock-quick-fixes:quick-fixes ublock-privacy:privacy ublock-unbreak:unbreak; do
+            name="${pair%%:*}"; file="${pair##*:}"
+            out="ZenCompanion/Vendor/filters/$name.txt"
+            if curl -fsSL --max-time 60 -o "$out" "https://ublockorigin.github.io/uAssets/filters/$file.txt"                && head -c 8 "$out" | grep -q "! Title"; then
+              echo "$name: $(wc -l < "$out") lines"
+            else
+              echo "::warning::Could not fetch $name; building without it"
+              rm -f "$out"
+            fi
+          done
+          fetch_domains() {
+            out="ZenCompanion/Vendor/filters/$1.txt"
+            if curl -fsSL --max-time 90 -o "$out" "$2" && head -c 40 "$out" | grep -q "Adblock"; then
+              echo "$1: $(wc -l < "$out") lines"
+            else
+              echo "::warning::Could not fetch $1; building without it"
+              rm -f "$out"
+            fi
+          }
+          fetch_domains peter-lowe "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"
+          fetch_domains hagezi-light "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned, Release, device)
+        if: matrix.role == 'ipa'
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ZenCompanion.xcodeproj \
+            -scheme ZenCompanion \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) LEGACY_SDK' \
+            | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package .ipa
+        if: matrix.role == 'ipa'
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/ZenCompanion.app"
+          test -d "$APP" || { echo "App bundle not found at $APP"; exit 1; }
+          echo "Bundle contents:"; ls "$APP" | head -50
+          PKG="$RUNNER_TEMP/pkg"
+          mkdir -p "$PKG/Payload"
+          cp -R "$APP" "$PKG/Payload/"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "IPA_NAME=ZenCompanion-unsigned-$SHORT_SHA-intel.ipa" >> "$GITHUB_ENV"
+          (cd "$PKG" && zip -qry "$GITHUB_WORKSPACE/ZenCompanion-unsigned-$SHORT_SHA-intel.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE"/*.ipa
+
+      - name: Upload .ipa artifact
+        if: matrix.role == 'ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # Every piece of text in the app, as Xcode extracts it, in each of the
+      # app's languages. The text missing a translation is listed as a
+      # warning (it shows in English); the .xcloc bundles are kept as an
+      # artifact for translating. Never fails the build.
+      - name: Check translations
+        # The main build checks these; slow on Intel.
+        if: false
+        run: |
+          set -u
+          LOC="$RUNNER_TEMP/localizations"
+          if xcodebuild -exportLocalizations \
+            -project ZenCompanion.xcodeproj \
+            -localizationPath "$LOC" \
+            -sdk iphoneos \
+            $(python3 ../scripts/localization/languages.py --xcodebuild) \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            > "$RUNNER_TEMP/export.log" 2>&1; then
+            python3 ../scripts/localization/check_xcloc.py "$LOC" || true
+          else
+            tail -40 "$RUNNER_TEMP/export.log"
+            echo "::warning::Could not export the app's text for the translation check"
+          fi
+
+      - name: Upload text for translation
+        # The main build checks these; slow on Intel.
+        if: false
+        uses: actions/upload-artifact@v4
+        with:
+          name: localizations
+          path: ${{ runner.temp }}/localizations
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Run unit tests (iOS Simulator)
+        id: tests
+        if: matrix.role == 'tests'
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          runtimes = sorted((r for r in data if "iOS" in r), reverse=True)
+          for runtime in runtimes:
+              for device in data[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"]); sys.exit()
+          ')
+          echo "Simulator: $UDID"
+          xcodebuild test \
+            -project ZenCompanion.xcodeproj \
+            -scheme ZenCompanion \
+            -destination "id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedDataTests" \
+            | tee "$RUNNER_TEMP/xcodetest.log" | grep -E "error:|failed|Executed|\*\* TEST" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" "$RUNNER_TEMP/xcodetest.log"
+
+      - name: Slowest tests
+        if: always() && matrix.role == 'tests'
+        run: |
+          LOG="$RUNNER_TEMP/xcodetest.log"
+          test -f "$LOG" || exit 0
+          # XCTest: "Test Case '-[Suite test]' passed (1.234 seconds)."
+          grep -E "Test Case '.*' (passed|failed) \([0-9.]+ seconds\)" "$LOG" \
+            | sed -E "s/.*Test Case '-?\[?([^]']*)\]?' (passed|failed) \(([0-9.]+) seconds\).*/\3s \1/" \
+            | sort -rn | head -25 || true
+
+      - name: Upload test log on failure
+        if: failure() && matrix.role == 'tests'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodetest-log
+          path: ${{ runner.temp }}/xcodetest.log
+          if-no-files-found: ignore
+
+      - name: Upload build log on failure
+        if: failure() && matrix.role == 'ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
