@@ -325,6 +325,10 @@ struct GridFoldReader: ViewModifier {
     let position: GridScrollPosition
 
     func body(content: Content) -> some View {
+        #if LEGACY_SDK
+        // Built with an older Xcode (the backup build): no fold to follow.
+        content
+        #else
         if #available(iOS 27.1, *) {
             content.onGeometryChange(for: GridFold?.self) { proxy in
                 Self.fold(in: proxy)
@@ -334,8 +338,10 @@ struct GridFoldReader: ViewModifier {
         } else {
             content
         }
+        #endif
     }
 
+    #if !LEGACY_SDK
     @available(iOS 27.1, *)
     private nonisolated static func fold(in proxy: GeometryProxy) -> GridFold? {
         // Inactive ones too, so the columns don't jump as the phone folds.
@@ -351,6 +357,7 @@ struct GridFoldReader: ViewModifier {
         }
         return GridFold(minX: frame.minX, maxX: frame.maxX, isActive: region.isActive)
     }
+    #endif
 }
 
 /// Moves the grid frame by frame once the finger lets go: it coasts and slows

@@ -353,7 +353,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Tabs switch stacked at the top, a new page and Done at the bottom. A
     /// short phone gets smaller buttons, so the column always fits.
     private var overviewColumn: some View {
-        let roomy: CGFloat = 82 + 8 + 44 * 3 + 8 * 2 + 16 + 44 + 8 + 44
+        // 82 + 8 + 44 × 3 + 8 × 2 + 16 + 44 + 8 + 44, added up: older
+        // compilers give up on the sum.
+        let roomy: CGFloat = 350
         let compact = overviewColumnHeight < roomy
         let side: CGFloat = compact ? 38 : 44
         let spacing: CGFloat = compact ? 5 : 8

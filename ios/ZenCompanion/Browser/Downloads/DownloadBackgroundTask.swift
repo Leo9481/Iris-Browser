@@ -87,6 +87,9 @@ final class DownloadBackgroundTask {
         requested = name
         UserDefaults.standard.set(true, forKey: Self.pendingKey)
         problem = nil
+        // LEGACY_SDK: built with an older Xcode (the backup build), which
+        // lacks iOS 27's API.
+        #if !LEGACY_SDK
         if #available(iOS 27.0, *) {
             // iOS 27 reports every refusal here, which `submit` couldn't.
             Task { @MainActor in
@@ -96,12 +99,13 @@ final class DownloadBackgroundTask {
                     refused(name, error)
                 }
             }
-        } else {
-            do {
-                try BGTaskScheduler.shared.submit(request)
-            } catch {
-                refused(name, error)
-            }
+            return
+        }
+        #endif
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            refused(name, error)
         }
     }
 
