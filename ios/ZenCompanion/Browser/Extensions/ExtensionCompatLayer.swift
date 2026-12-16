@@ -245,149 +245,6 @@ enum ExtensionCompatLayer {
             note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
           }
         } catch (e) {}
-        // Picks from an extension's own suggestion list, step by step: the
-        // page's top layer when the pick arrives (some extensions only trust
-        // a pick while their list is the topmost, visible popover), what the
-        // content script asks its background page and gets back, what the
-        // background sends to fill, whether fields change, and any error.
-        // Counts only: no field values are noted.
-        try {
-          var watched = function (type) { return typeof type === "string" && /AUTOFILL|_ACTION$/.test(type); };
-          var describe = function (element) {
-            var name = element.tagName.toLowerCase().slice(0, 40);
-            return element.id ? name + "#" + String(element.id).slice(0, 30) : name;
-          };
-          var topLayer = function () {
-            try {
-              var parts = [];
-              Array.prototype.slice.call(document.querySelectorAll(":popover-open")).forEach(function (element) {
-                var style = getComputedStyle(element);
-                parts.push(describe(element) + " (opacity " + style.opacity + ", " + style.visibility + ", filter " + style.filter + ", blend " + style.mixBlendMode + ")");
-              });
-              return ("popover" in HTMLElement.prototype ? "" : "no popover support; ") + "open popovers, topmost last: " + (parts.join(", ") || "none") + "; modals " + document.querySelectorAll(":modal").length;
-            } catch (e) { return "top layer unreadable: " + e.message; }
-          };
-          var toggles = 0;
-          document.addEventListener("toggle", function (event) {
-            try {
-              var target = event.target;
-              if (toggles >= 16 || !target || !target.tagName) return;
-              toggles++;
-              note("popover " + toggles + " on " + location.host + ": " + describe(target) + " " + (event.newState || "?"));
-            } catch (e) {}
-          }, true);
-          var inputs = [], picked = false;
-          document.addEventListener("input", function (event) {
-            if (!picked || inputs.length >= 20) return;
-            try { inputs.push((event.target && event.target.type || "?") + (event.isTrusted ? "" : " (script)")); } catch (e) {}
-          }, true);
-          var afterPick = function () {
-            picked = true;
-            inputs = [];
-            setTimeout(function () {
-              try {
-                var count = function (selector) {
-                  var all = Array.prototype.slice.call(document.querySelectorAll(selector));
-                  return all.filter(function (field) { return field.value !== ""; }).length + " of " + all.length;
-                };
-                note("after the pick on " + location.host + ": " + inputs.length + " input events" + (inputs.length ? " (" + inputs.slice(0, 6).join(", ") + ")" : "") + "; password fields filled " + count("input[type=password]") + ", text and email fields filled " + count("input[type=text], input[type=email], input:not([type])"));
-              } catch (e) {}
-              picked = false;
-            }, 1500);
-          };
-          var watchPort = function (port, how) {
-            try {
-              port.onMessage.addListener(function (message) {
-                try {
-                  var kind = message && message.type, inner = message && message.payload && message.payload.type;
-                  if (watched(inner)) {
-                    note("pick " + inner.slice(0, 60) + " arrived " + how + " on " + location.host + "; " + topLayer());
-                    if (/AUTOFILL/.test(inner)) afterPick();
-                  } else if (watched(kind)) {
-                    var isPick = /^AUTOFILL_ACTION/.test(kind);
-                    note("got " + kind.slice(0, 60) + " " + how + " on " + location.host + (isPick ? "; " + topLayer() : ""));
-                    if (isPick) afterPick();
-                  }
-                } catch (e) {}
-              });
-            } catch (e) {}
-          };
-          var runtimes = [];
-          [g.browser, g.chrome].forEach(function (candidate) {
-            if (candidate && candidate.runtime && runtimes.indexOf(candidate.runtime) < 0) runtimes.push(candidate.runtime);
-          });
-          runtimes.forEach(function (runtime) {
-            var connect = runtime.connect;
-            if (typeof connect === "function" && !connect.__zbrowserContent) {
-              var watchedConnect = function () {
-                var port = connect.apply(runtime, arguments);
-                watchPort(port, "by port");
-                return port;
-              };
-              watchedConnect.__zbrowserContent = true;
-              try { runtime.connect = watchedConnect; } catch (e) {}
-            }
-            var send = runtime.sendMessage;
-            if (typeof send === "function" && !send.__zbrowserContent) {
-              var watchedSend = function () {
-                var result = send.apply(runtime, arguments);
-                try {
-                  var message;
-                  for (var i = 0; i < arguments.length; i++) {
-                    if (arguments[i] && typeof arguments[i] === "object") { message = arguments[i]; break; }
-                  }
-                  var kind = message && message.type;
-                  if (watched(kind)) {
-                    kind = kind.slice(0, 60);
-                    var answered = function (answer) {
-                      var shape = answer && typeof answer === "object"
-                        ? "{" + Object.keys(answer).slice(0, 8).join(", ") + "}" + (typeof answer.type === "string" ? " type " + answer.type.slice(0, 40) : "") + (answer.error ? " error " + String(answer.error).slice(0, 100) : "")
-                        : String(answer);
-                      note("sent " + kind + " from " + location.host + "; answer " + shape);
-                    };
-                    if (result && typeof result.then === "function") {
-                      result.then(answered, function (error) {
-                        note("sent " + kind + " from " + location.host + "; failed: " + String(error && error.message || error).slice(0, 120));
-                      });
-                    } else {
-                      note("sent " + kind + " from " + location.host + "; no promise back");
-                    }
-                  }
-                } catch (e) {}
-                return result;
-              };
-              watchedSend.__zbrowserContent = true;
-              try { runtime.sendMessage = watchedSend; } catch (e) {}
-            }
-            try {
-              runtime.onMessage.addListener(function (message) {
-                try {
-                  if (message && watched(message.type)) note("got " + message.type.slice(0, 60) + " by message on " + location.host);
-                } catch (e) {}
-                return undefined;
-              });
-            } catch (e) {}
-            try {
-              if (runtime.onConnect) runtime.onConnect.addListener(function (port) { watchPort(port, "by incoming port"); });
-            } catch (e) {}
-          });
-          var errors = 0;
-          var failed = function (text) {
-            if (errors >= 6) return;
-            errors++;
-            note("error " + errors + " on " + location.host + ": " + String(text).slice(0, 180));
-          };
-          g.addEventListener("error", function (event) {
-            if (/^https?:/.test(event.filename || "")) return;
-            try { failed((event.message || "error") + (event.filename ? " at " + String(event.filename).replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 60) + ":" + event.lineno : "")); } catch (e) {}
-          });
-          g.addEventListener("unhandledrejection", function (event) {
-            try {
-              var reason = event.reason;
-              failed("unhandled rejection: " + (reason instanceof Error ? reason.name + ": " + reason.message : String(reason)));
-            } catch (e) {}
-          });
-        } catch (e) {}
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
@@ -413,20 +270,13 @@ enum ExtensionCompatLayer {
         var g = typeof globalThis !== "undefined" ? globalThis : self;
         if (g.__zbrowserTapFix || typeof window === "undefined" || typeof Event === "undefined") return;
         g.__zbrowserTapFix = true;
-        var api = g.browser || g.chrome;
-        var cancelled = null, held = 0, taps = 0;
+        var cancelled = null;
         var original = Event.prototype.preventDefault;
         if (typeof original !== "function") return;
         Event.prototype.preventDefault = function () {
           try {
             if (this.type === "pointerdown" && this.pointerType && this.pointerType !== "mouse") {
               cancelled = { at: Date.now(), x: this.clientX, y: this.clientY, left: 2 };
-              if (taps < 6 && api && api.runtime && typeof api.runtime.sendMessage === "function") {
-                taps++;
-                var target = this.target && this.target.tagName ? this.target.tagName.toLowerCase().slice(0, 40) : "?";
-                var told = api.runtime.sendMessage({ __zbrowserNote: "tap " + taps + " on " + location.host + ": the extension handled a touch on " + target });
-                if (told && typeof told.catch === "function") told.catch(function () {});
-              }
             }
           } catch (e) {}
           return original.apply(this, arguments);
@@ -439,11 +289,6 @@ enum ExtensionCompatLayer {
             event.stopImmediatePropagation();
             cancelled.left--;
             if (cancelled.left <= 0) cancelled = null;
-            if (held < 4 && api && api.runtime && typeof api.runtime.sendMessage === "function") {
-              held++;
-              var sent = api.runtime.sendMessage({ __zbrowserNote: "held back " + event.type + " " + held + " on " + location.host + " after the extension handled the tap" });
-              if (sent && typeof sent.catch === "function") sent.catch(function () {});
-            }
           } catch (e) {}
         };
         window.addEventListener("mousedown", hold, true);
@@ -498,19 +343,10 @@ enum ExtensionCompatLayer {
             });
           }
         });
-        var relayed = 0, reconnects = 0, relayNotes = 0, current = null, checkedAt = 0;
-        var where = (window.top === window ? "page " : "frame ") + location.host;
-        var relayNote = function (text) {
-          if (relayNotes >= 12) return;
-          relayNotes++;
-          try {
-            var sent = api.runtime.sendMessage({ __zbrowserNote: "relay port " + text + " on " + where });
-            if (sent && typeof sent.catch === "function") sent.catch(function () {});
-          } catch (e) {}
-        };
+        var relayed = 0, reconnects = 0, current = null, checkedAt = 0;
         var open = function () {
           var port;
-          try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { relayNote("couldn't open: " + e.message); return; }
+          try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { return; }
           current = port;
           port.onMessage.addListener(function (packet) {
             try {
@@ -520,7 +356,7 @@ enum ExtensionCompatLayer {
                 if (delivered[id]) { delete delivered[id]; return; }
                 delivered[id] = true;
                 var kind = message && typeof message.type === "string" ? message.type.slice(0, 60) : typeof message;
-                if (relayed < 20) {
+                if (relayed < 6) {
                   relayed++;
                   try {
                     var sent = api.runtime.sendMessage({ __zbrowserNote: "relayed " + kind + " on " + location.host + " (WebKit didn't deliver it), to " + listeners.length + " listeners" });
@@ -541,7 +377,6 @@ enum ExtensionCompatLayer {
             port.onDisconnect.addListener(function () {
               if (current !== port) return;
               current = null;
-              relayNote("closed" + (reconnects < 20 ? ", opening it again" : ""));
               if (reconnects < 20) { reconnects++; setTimeout(open, 500); }
             });
           } catch (e) {}
@@ -555,7 +390,6 @@ enum ExtensionCompatLayer {
             if (!asked || typeof asked.then !== "function") return;
             asked.then(function (answer) {
               if (answer && answer.connected === false && reconnects < 20) {
-                relayNote("unknown to the background, opening it again");
                 reconnects++;
                 var old = current;
                 current = null;
@@ -1440,7 +1274,7 @@ enum ExtensionCompatLayer {
                 return loaded;
               }
               if (message && typeof message === "object" && typeof message.__zbrowserNote === "string") {
-                if (!arrived["note:" + message.__zbrowserNote] && (notesCount < 40 || /^(pick|sent|got|popover|after|error|relay|relayed|held|tap) /.test(message.__zbrowserNote))) {
+                if (!arrived["note:" + message.__zbrowserNote] && notesCount < 40) {
                   arrived["note:" + message.__zbrowserNote] = true;
                   notesCount++;
                   report("content script: " + message.__zbrowserNote.slice(0, 200));
@@ -1450,7 +1284,7 @@ enum ExtensionCompatLayer {
               try {
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? message.type.slice(0, 60) : typeof message;
-                if (!arrived[kind] && (arrivedCount < 12 || /AUTOFILL/.test(kind))) {
+                if (!arrived[kind] && arrivedCount < 12) {
                   arrived[kind] = true;
                   arrivedCount++;
                   var from = String((sender && sender.url) || "?").replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 80);
@@ -1495,11 +1329,11 @@ enum ExtensionCompatLayer {
           } catch (e) {}
           // The background half of the content scripts' backup route: each
           // tabs.sendMessage also goes, tagged, over the target frames'
-          // relay ports, and what WebKit answers is noted.
+          // relay ports.
           try {
             if (!g.__zbrowserRelay && runtime.onConnect && typeof runtime.onConnect.addListener === "function") {
               g.__zbrowserRelay = true;
-              var relayPorts = [], waiting = [], portNotes = 0;
+              var relayPorts = [], waiting = [];
               var matches = function (entry, tabId, frameId) {
                 return entry.tab === tabId && (frameId === null || entry.frame === frameId);
               };
@@ -1509,18 +1343,13 @@ enum ExtensionCompatLayer {
                   var sender = port.sender || {};
                   var entry = { port: port, tab: sender.tab ? sender.tab.id : null, frame: sender.frameId };
                   relayPorts.push(entry);
-                  var now = Date.now(), handed = 0;
+                  var now = Date.now();
                   waiting = waiting.filter(function (item) {
                     if (now - item.at > 15000) return false;
                     if (!matches(entry, item.tab, item.frame)) return true;
-                    try { port.postMessage(item.packet); handed++; } catch (e) {}
+                    try { port.postMessage(item.packet); } catch (e) {}
                     return item.frame === null;
                   });
-                  if (portNotes < 12 || handed) {
-                    portNotes++;
-                    report("background: relay port from tab " + entry.tab + ", frame " + entry.frame + " (" + relayPorts.length + " open)"
-                      + (handed ? ", handed it " + handed + " waiting message" + (handed === 1 ? "" : "s") : ""));
-                  }
                   port.onDisconnect.addListener(function () {
                     var index = relayPorts.indexOf(entry);
                     if (index >= 0) relayPorts.splice(index, 1);
@@ -1532,7 +1361,7 @@ enum ExtensionCompatLayer {
                 var tabId = sender && sender.tab ? sender.tab.id : null, frameId = sender && sender.frameId != null ? sender.frameId : null;
                 return Promise.resolve({ connected: relayPorts.some(function (entry) { return entry.tab === tabId && entry.frame === frameId; }) });
               });
-              var relayCount = 0, sendsNoted = 0;
+              var relayCount = 0;
               var wrapTabsSend = function (orig, owner) {
                 var wrapped = function (tabId, message, options) {
                   var args = Array.prototype.slice.call(arguments);
@@ -1560,18 +1389,6 @@ enum ExtensionCompatLayer {
                     if (id !== null && (targets.length === 0 || frameId === null)) {
                       waiting.push({ tab: tabId, frame: frameId, packet: packet, at: Date.now() });
                       if (waiting.length > 20) waiting.shift();
-                    }
-                    var kind = message && typeof message.type === "string" ? message.type.slice(0, 50) : typeof message;
-                    var label = "background tabs.sendMessage " + kind + " to tab " + tabId + ", frame " + (frameId === null ? "all" : frameId)
-                      + " (" + targets.length + " backup port" + (targets.length === 1 ? "" : "s") + " of " + relayPorts.length + ")";
-                    if (sendsNoted < 30 && result && typeof result.then === "function") {
-                      sendsNoted++;
-                      result.then(function (answer) {
-                        var shape = answer && typeof answer === "object" ? "{" + Object.keys(answer).slice(0, 6).join(", ") + "}" : String(answer);
-                        report(label + ": answer " + shape);
-                      }, function (error) {
-                        report(label + ": failed: " + String(error && error.message || error).slice(0, 120));
-                      });
                     }
                   } catch (e) {}
                   return result;
