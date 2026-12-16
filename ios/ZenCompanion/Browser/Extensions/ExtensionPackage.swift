@@ -135,7 +135,9 @@ enum ExtensionLink: Equatable {
             var components = URLComponents(string: "https://clients2.google.com/service/update2/crx")!
             components.queryItems = [
                 URLQueryItem(name: "response", value: "redirect"),
-                URLQueryItem(name: "prodversion", value: "131.0"),
+                // The Chrome version asked for: the store sends nothing for an
+                // extension that needs a newer one (Bitwarden needs more than 131).
+                URLQueryItem(name: "prodversion", value: "150.0"),
                 URLQueryItem(name: "acceptformat", value: "crx2,crx3"),
                 URLQueryItem(name: "x", value: "id=\(id)&installsource=ondemand&uc"),
             ]

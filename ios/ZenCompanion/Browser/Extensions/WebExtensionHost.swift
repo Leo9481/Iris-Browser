@@ -135,6 +135,7 @@ struct WebExtensionDraft: Identifiable {
 enum WebExtensionInstallError: LocalizedError {
     case badLink
     case notFound
+    case storeSentNothing
 
     var errorDescription: String? {
         switch self {
@@ -142,6 +143,8 @@ enum WebExtensionInstallError: LocalizedError {
             return String(localized: "That link isn\u{2019}t an extension: use a Chrome Web Store or Firefox Add-ons page, or a secure (https) link to the file.")
         case .notFound:
             return String(localized: "Couldn\u{2019}t find that add-on\u{2019}s file on Firefox Add-ons.")
+        case .storeSentNothing:
+            return String(localized: "The Chrome Web Store didn\u{2019}t send this extension. It may have been removed, or not be offered in your country.")
         }
     }
 }
@@ -738,6 +741,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         }
         guard let downloadURL else { throw WebExtensionInstallError.badLink }
         let data = try await Self.download(downloadURL, maxBytes: ExtensionPackage.maxBytes)
+        if case .chromeWebStore = link, data.isEmpty { throw WebExtensionInstallError.storeSentNothing }
         let file = try Self.stage(ExtensionPackage.archive(from: data))
         var storeID: String?
         if case .chromeWebStore(let id) = link { storeID = id }

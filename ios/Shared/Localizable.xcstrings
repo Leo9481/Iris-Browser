@@ -14614,6 +14614,52 @@
         }
       }
     },
+    "The Chrome Web Store didn’t send this extension. It may have been removed, or not be offered in your country.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Chrome Web Store hat diese Erweiterung nicht gesendet. Sie wurde vielleicht entfernt oder wird in deinem Land nicht angeboten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chrome Web Store no envió esta extensión. Puede que se haya retirado o que no esté disponible en tu país."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Chrome Web Store n’a pas envoyé cette extension. Elle a peut-être été retirée ou n’est pas proposée dans votre pays."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Chrome Web Store non ha inviato questa estensione. Potrebbe essere stata rimossa o non essere disponibile nel tuo paese."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Chrome Web Store não enviou esta extensão. Ela pode ter sido removida ou não estar disponível no seu país."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Интернет-магазин Chrome не отправил это расширение. Возможно, оно удалено или недоступно в вашей стране."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chrome 应用商店没有发送此扩展。它可能已被移除，或在你所在的国家/地区不提供。"
+          }
+        }
+      }
+    },
     "Couldn’t keep access to that folder. Try another one.": {
       "localizations": {
         "de": {
