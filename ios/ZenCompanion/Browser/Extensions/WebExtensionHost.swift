@@ -1149,6 +1149,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         else { return refuse() }
         if body["zbrowserBeat"] != nil {
             noteBeat(of: id)
+            noteLoad(
+                of: id,
+                busy: (body["busy"] as? NSNumber)?.doubleValue ?? 0,
+                lines: (body["lines"] as? NSNumber)?.intValue ?? 0
+            )
             replyHandler(nil, nil)
             return
         }
@@ -1331,6 +1336,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
                 // says nothing about being stuck. Count from now.
                 if now.timeIntervalSince(lastTick) > 25 || UIApplication.shared.applicationState != .active {
                     for id in self.lastBeat.keys { self.lastBeat[id] = now }
+                    self.loads.removeAll()
                     lastTick = now
                     continue
                 }
@@ -1373,6 +1379,55 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         OpenPagesStore.shared.active?.model.showNotice(
             String(localized: "\(item.name) froze and was turned off. Turn it back on in Settings \u{203A} Extensions."),
             symbol: "puzzlepiece.extension"
+        )
+    }
+
+    // MARK: - Busy backgrounds
+
+    /// What each background's last beats said, newest last, at most six:
+    /// about a minute.
+    private var loads: [UUID: [(busy: Double, lines: Int)]] = [:]
+    /// Asked once each launch: "Keep on" is an answer that holds.
+    private var askedAboutLoad: Set<UUID> = []
+
+    /// Busy at least half of the last 50 s, or logging over 500 lines in
+    /// them: working hard enough to drain the battery and warm the phone.
+    nonisolated static func isBusy(_ beats: [(busy: Double, lines: Int)]) -> Bool {
+        let recent = beats.suffix(5)
+        guard recent.count == 5 else { return false }
+        return recent.reduce(0) { $0 + $1.busy } >= 25_000 || recent.reduce(0) { $0 + $1.lines } >= 500
+    }
+
+    private func noteLoad(of id: UUID, busy: Double, lines: Int) {
+        // Beats from while the app was away don't count: the warning is for
+        // what happens while you use it.
+        guard UIApplication.shared.applicationState == .active else {
+            loads[id] = nil
+            return
+        }
+        var beats = loads[id] ?? []
+        beats.append((busy, lines))
+        loads[id] = Array(beats.suffix(6))
+        guard Self.isBusy(beats), !askedAboutLoad.contains(id),
+              let item = store.item(id), item.enabled,
+              let model = OpenPagesStore.shared.active?.model
+        else { return }
+        askedAboutLoad.insert(id)
+        let recent = beats.suffix(5)
+        let share = Int(min(100, recent.reduce(0) { $0 + $1.busy } / 500))
+        SavedExtensionLog.appendLive(
+            place: "Z-Browser",
+            message: "Busy \(share)% of the last 50 seconds, with \(recent.reduce(0) { $0 + $1.lines }) log lines: asked whether to turn it off.",
+            time: Date(),
+            for: id
+        )
+        model.showNotice(
+            String(localized: "\(item.name) keeps the phone busy, which uses battery and warms it."),
+            symbol: "puzzlepiece.extension",
+            actionTitle: String(localized: "Turn it off"),
+            action: { [weak self] in _ = self?.store.setEnabled(false, for: id) },
+            secondTitle: String(localized: "Keep it on"),
+            secondAction: {}
         )
     }
 
