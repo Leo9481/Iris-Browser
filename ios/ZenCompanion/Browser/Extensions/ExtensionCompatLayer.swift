@@ -343,7 +343,7 @@ enum ExtensionCompatLayer {
             });
           }
         });
-        var relayed = 0, reconnects = 0, current = null, checkedAt = 0;
+        var relayed = 0, reconnects = 0, current = null, checkedAt = 0, startedAt = Date.now(), seen = 0;
         var open = function () {
           var port;
           try { port = api.runtime.connect({ name: "__zbrowser-relay" }); } catch (e) { return; }
@@ -352,8 +352,10 @@ enum ExtensionCompatLayer {
             try {
               if (!packet || typeof packet.__zbrowserRelay !== "string") return;
               var id = packet.__zbrowserRelay, message = packet.message;
+              if (typeof packet.at === "number" && packet.at < startedAt - 500) return;
               setTimeout(function () {
-                if (delivered[id]) { delete delivered[id]; return; }
+                if (delivered[id]) return;
+                if (++seen > 2000) { delivered = {}; seen = 1; }
                 delivered[id] = true;
                 var kind = message && typeof message.type === "string" ? message.type.slice(0, 60) : typeof message;
                 if (relayed < 6) {
@@ -1146,6 +1148,21 @@ enum ExtensionCompatLayer {
       }
       // A listener that throws, or whose promise fails, is kept too:
       // the extension's own message code often swallows it.
+      // WebKit leaves documentId out of a content script's sender, and
+      // ignores it as a tabs.sendMessage target. An extension that replies
+      // per document (Dark Reader) then reaches every frame of the tab, and
+      // what it meant for an iframe undoes the page. The background gets a
+      // stand-in id naming the tab and frame, and tabs.sendMessage turns
+      // it back into that frame.
+      function giveDocumentId(sender) {
+        try {
+          if (!sender || typeof sender !== "object" || sender.documentId != null) return;
+          if (!sender.tab || typeof sender.tab.id !== "number" || typeof sender.frameId !== "number") return;
+          var id = "zbrowser-doc-" + sender.tab.id + "-" + sender.frameId;
+          try { Object.defineProperty(sender, "documentId", { value: id, configurable: true, writable: true, enumerable: true }); } catch (e) {}
+          try { if (sender.documentId !== id) sender.documentId = id; } catch (e) {}
+        } catch (e) {}
+      }
       function wrapListenerEvent(owner, label) {
         try {
           var evt = owner && owner.onMessage;
@@ -1164,6 +1181,7 @@ enum ExtensionCompatLayer {
                 }
                 var kind = message && typeof message === "object" && typeof message.type === "string"
                   ? " (" + message.type.slice(0, 60) + ")" : "";
+                if (isBackgroundPage) giveDocumentId(arguments[1]);
                 var result;
                 try {
                   result = listener.apply(this, arguments);
@@ -1365,6 +1383,15 @@ enum ExtensionCompatLayer {
               var wrapTabsSend = function (orig, owner) {
                 var wrapped = function (tabId, message, options) {
                   var args = Array.prototype.slice.call(arguments);
+                  try {
+                    if (options && typeof options === "object" && "documentId" in options) {
+                      var target = {};
+                      for (var name in options) if (name !== "documentId" && Object.prototype.hasOwnProperty.call(options, name)) target[name] = options[name];
+                      var stand = /^zbrowser-doc-(-?\d+)-(\d+)$/.exec(String(options.documentId));
+                      if (stand && Number(stand[1]) === tabId) target.frameId = Number(stand[2]);
+                      args[2] = options = target;
+                    }
+                  } catch (e) {}
                   var id = null;
                   try {
                     if (typeof tabId === "number" && message && typeof message === "object" && !Array.isArray(message)
@@ -1380,13 +1407,13 @@ enum ExtensionCompatLayer {
                   try {
                     var frameId = options && typeof options === "object" && options.frameId != null ? options.frameId : null;
                     var targets = id === null ? [] : relayPorts.filter(function (entry) { return matches(entry, tabId, frameId); });
-                    var packet = { __zbrowserRelay: id, message: args[1] };
+                    var packet = { __zbrowserRelay: id, message: args[1], at: Date.now() };
                     targets.forEach(function (entry) {
                       try { entry.port.postMessage(packet); } catch (e) {}
                     });
                     // No port for that frame yet: keep the copy a while for
-                    // when one opens.
-                    if (id !== null && (targets.length === 0 || frameId === null)) {
+                    // when one opens. Pages drop copies older than themselves.
+                    if (id !== null && targets.length === 0) {
                       waiting.push({ tab: tabId, frame: frameId, packet: packet, at: Date.now() });
                       if (waiting.length > 20) waiting.shift();
                     }
