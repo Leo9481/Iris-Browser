@@ -1417,7 +1417,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         let recent = beats.suffix(5)
         let share = Int(min(100, recent.reduce(0) { $0 + $1.busy } / 500))
         SavedExtensionLog.appendLive(
-            place: "Z-Browser",
+            place: "Iris",
             message: "Busy \(share)% of the last 50 seconds, with \(recent.reduce(0) { $0 + $1.lines }) log lines: asked whether to turn it off.",
             time: Date(),
             for: id
