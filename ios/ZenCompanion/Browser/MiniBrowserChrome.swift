@@ -1844,7 +1844,6 @@ struct MiniBrowserTopBar: View {
                 systemName: "line.3.horizontal",
                 label: model.menuExpanded ? "browser.close_menu" : "browser.more"
             ) {
-                guard !overviewShown else { return }
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) { onToggleMenu() }
             }
             pillButton(systemName: "arrow.up.left.and.arrow.down.right", verbatimLabel: "Fullscreen") {
