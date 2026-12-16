@@ -59,12 +59,15 @@ private struct WebExtensionList: View {
                 }
             }
 
-            if !store.extensions.isEmpty {
+            // Only extensions that are on: one that is off has nothing to
+            // show in the menu. Its pin is kept for when it's back on.
+            let pinnable = store.extensions.filter(\.enabled)
+            if !pinnable.isEmpty {
                 SettingsSection(title: "Pinned in the menu", scheme: scheme) {
                     VStack(alignment: .leading, spacing: 6) {
                         VStack(spacing: 0) {
-                            ForEach(store.extensions) { item in
-                                if item.id != store.extensions.first?.id {
+                            ForEach(pinnable) { item in
+                                if item.id != pinnable.first?.id {
                                     SettingsHairline(scheme: scheme)
                                 }
                                 PinToggleRow(id: item.id, name: item.name, scheme: scheme)
@@ -307,16 +310,18 @@ private struct WebExtensionDetailPage: View {
                         set: { store.setEnabled($0, for: id) }
                     )
                 )
-                SettingsHairline(scheme: scheme)
-                SettingsToggleRow(
-                    title: "Pinned in the menu",
-                    systemImage: "pin",
-                    scheme: scheme,
-                    isOn: Binding(
-                        get: { PinnedExtensions.shared.isPinned(id) },
-                        set: { PinnedExtensions.shared.setPinned($0, for: id) }
+                if store.item(id)?.enabled == true {
+                    SettingsHairline(scheme: scheme)
+                    SettingsToggleRow(
+                        title: "Pinned in the menu",
+                        systemImage: "pin",
+                        scheme: scheme,
+                        isOn: Binding(
+                            get: { PinnedExtensions.shared.isPinned(id) },
+                            set: { PinnedExtensions.shared.setPinned($0, for: id) }
+                        )
                     )
-                )
+                }
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
                     title: "Run in private tabs",

@@ -328,6 +328,11 @@ struct MiniBrowserView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
             .animation(.spring(response: 0.24, dampingFraction: 0.82), value: overviewControls)
+            // The page menu belongs to the page: the overview closes it, so
+            // it isn't still open, or opening, when the page comes back.
+            .onChange(of: overviewControls) { _, shown in
+                if shown { model.collapseMenu() }
+            }
             .frame(maxWidth: .infinity)
             .offset(y: chromeHidden ? 220 : 0)
             // The bar stays where it is while the page is pulled: the overview's

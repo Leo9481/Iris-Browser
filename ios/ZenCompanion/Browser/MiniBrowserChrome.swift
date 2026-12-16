@@ -133,7 +133,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
         reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.26)
     }
 
-    private var menuOpen: Bool { model.menuExpanded }
+    /// Never over the tab overview: a tap on ☰ that lands as the overview
+    /// opens would otherwise leave the menu on top of it.
+    private var menuOpen: Bool { model.menuExpanded && !overviewShown }
 
     /// The kind the next save will use: the setting, unless this account cannot
     /// write normal tabs.
@@ -1842,6 +1844,7 @@ struct MiniBrowserTopBar: View {
                 systemName: "line.3.horizontal",
                 label: model.menuExpanded ? "browser.close_menu" : "browser.more"
             ) {
+                guard !overviewShown else { return }
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) { onToggleMenu() }
             }
             pillButton(systemName: "arrow.up.left.and.arrow.down.right", verbatimLabel: "Fullscreen") {
