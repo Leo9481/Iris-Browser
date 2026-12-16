@@ -566,8 +566,29 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         // reaches contexts alive when the port opens.
         wakeBackground(of: context, id: id)
         let page = OpenPagesStore.shared.allPages.first { $0.model === model }
-        context.performAction(for: page.map(tab(for:)))
+        let tab = page.map(tab(for:))
+        // Its log says what a tap did, for an extension whose button seems
+        // to do nothing.
+        let manifest = context.webExtension.manifest
+        let declared = ["action", "browser_action", "page_action"].lazy
+            .compactMap { (manifest[$0] as? [String: Any])?["default_popup"] as? String }.first
+        if let action = context.action(for: tab) {
+            noteVisit("button tapped: enabled \(action.isEnabled ? "yes" : "no"), popup \(action.presentsPopup ? "yes" : "no")"
+                + ", manifest popup \(declared.map { "\"\($0.prefix(60))\"" } ?? "none")", for: id)
+        } else {
+            noteVisit("button tapped: WebKit has no button for this tab", for: id)
+        }
+        popupAsked[id] = nil
+        context.performAction(for: tab)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.popupAsked[id] == nil else { return }
+            self.noteVisit("button tapped: WebKit didn\u{2019}t ask for a popup within 3 s", for: id)
+        }
     }
+
+    /// When WebKit last asked to show an extension's popup.
+    private var popupAsked: [UUID: Date] = [:]
 
     /// The extension's options page, in a web view of its own.
     func optionsWebView(for id: UUID) -> WKWebView? {
@@ -1045,7 +1066,13 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         for context: WKWebExtensionContext,
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
+        let extensionID = id(of: context)
+        if let extensionID { popupAsked[extensionID] = Date() }
         guard let content = action.popupViewController, let top = Self.topViewController() else {
+            if let extensionID {
+                noteVisit("popup couldn\u{2019}t open: " + (action.popupViewController == nil
+                    ? "WebKit gave no popup view" : "nothing on screen to show it on"), for: extensionID)
+            }
             completionHandler(CocoaError(.featureUnsupported))
             return
         }
