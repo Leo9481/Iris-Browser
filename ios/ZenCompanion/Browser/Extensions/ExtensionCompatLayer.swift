@@ -657,6 +657,68 @@ enum ExtensionCompatLayer {
               }
             });
           });
+          // Where the background's start got to, in its Errors log: page
+          // load, WebAssembly work, and whether its thread stops answering.
+          // A frozen page takes its extension's other pages with it, so the
+          // last line written says where it stopped.
+          var began = Date.now();
+          function trace(text) {
+            if (typeof g.__zbrowserReport === "function") g.__zbrowserReport("background trace, " + (Date.now() - began) + " ms: " + text);
+          }
+          function sizeOf(source) {
+            var bytes = source && (source.byteLength || (source.buffer && source.buffer.byteLength));
+            return bytes ? " (" + Math.round(bytes / 104857.6) / 10 + " MB)" : "";
+          }
+          var wasm = g.WebAssembly;
+          if (wasm) {
+            ["instantiate", "instantiateStreaming", "compile", "compileStreaming"].forEach(function (name) {
+              var original = wasm[name];
+              if (typeof original !== "function") return;
+              wasm[name] = function (source) {
+                var start = Date.now();
+                trace("WebAssembly." + name + " started" + sizeOf(source));
+                var result = original.apply(wasm, arguments);
+                if (result && typeof result.then === "function") {
+                  result.then(function () {
+                    trace("WebAssembly." + name + " finished after " + (Date.now() - start) + " ms");
+                  }, function (e) {
+                    trace("WebAssembly." + name + " failed after " + (Date.now() - start) + " ms: " + e);
+                  });
+                }
+                return result;
+              };
+            });
+            ["Module", "Instance"].forEach(function (name) {
+              var original = wasm[name];
+              if (typeof original !== "function") return;
+              var wrapped = function () {
+                var start = Date.now();
+                trace("new WebAssembly." + name + " started" + sizeOf(arguments[0]));
+                var made = Reflect.construct(original, arguments, new.target || original);
+                trace("new WebAssembly." + name + " finished after " + (Date.now() - start) + " ms");
+                return made;
+              };
+              wrapped.prototype = original.prototype;
+              Object.getOwnPropertyNames(original).forEach(function (key) {
+                if (key !== "prototype" && key !== "length" && key !== "name") {
+                  try { wrapped[key] = original[key]; } catch (e) {}
+                }
+              });
+              wasm[name] = wrapped;
+            });
+          }
+          trace("worker environment ready");
+          g.addEventListener("load", function () { trace("page loaded"); });
+          // A beat every 5 s for the first minute; one that comes late means
+          // the thread was busy that long.
+          var beats = 0, last = Date.now();
+          var beat = setInterval(function () {
+            var now = Date.now(), late = now - last - 5000;
+            last = now;
+            beats++;
+            trace(late > 1500 ? "alive, but the thread was busy for " + Math.round(late / 1000) + " s" : "alive");
+            if (beats >= 12) clearInterval(beat);
+          }, 5000);
           if (typeof g.skipWaiting !== "function") g.skipWaiting = done;
           if (!g.clients) {
             g.clients = {

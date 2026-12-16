@@ -721,7 +721,12 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         let value: Any?
         switch await runInErrorsPage(of: id, ExtensionCompatLayer.readScript) {
         case .missing: return fromWebKit.isEmpty ? .notRecorded : .entries(fromWebKit)
-        case .failed: return fromWebKit.isEmpty ? .unavailable : .entries(fromWebKit)
+        case .failed:
+            // Its own log is kept in its pages; when they don't answer, the
+            // extension's process is busy or stuck.
+            fromWebKit.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Z-Browser",
+                message: "couldn\u{2019}t read the extension\u{2019}s own log: its pages don\u{2019}t answer (busy or stuck)"), at: 0)
+            return .entries(fromWebKit)
         case .ran(let result): value = result
         }
         let rows = value as? [[Any]] ?? []
