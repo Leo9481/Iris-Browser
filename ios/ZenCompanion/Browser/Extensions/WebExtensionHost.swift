@@ -586,6 +586,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             action.closePopup()
         }
         context.performAction(for: tab)
+        let tapped = Date()
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard let self, self.popupAsked[id] == nil else { return }
@@ -599,7 +600,52 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
                 page = "no popup page made"
             }
             self.noteVisit("button tapped: WebKit didn\u{2019}t ask for a popup within 3 s; \(page)", for: id)
+            if let webView = context.action(for: tab)?.popupWebView {
+                await self.tracePopupPage(webView, of: id, tappedAt: tapped)
+            }
         }
+    }
+
+    /// Follows a popup page that's slow to load, for up to 30 s: whether it
+    /// answers at all (a busy or stuck page doesn't), how far it got, and
+    /// when it finishes or WebKit asks to show it.
+    private func tracePopupPage(_ webView: WKWebView, of id: UUID, tappedAt tapped: Date) async {
+        let probe = "[document.readyState, document.scripts.length, performance.getEntriesByType('resource').filter(function (e) { return e.responseEnd === 0; }).length, performance.getEntriesByType('resource').length].join(' ')"
+        let reply = PopupProbeReply()
+        webView.evaluateJavaScript(probe) { result, _ in
+            reply.text = result as? String ?? "no answer"
+        }
+        for _ in 0..<30 where reply.text == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let answer = reply.text
+        let progress = Int(webView.estimatedProgress * 100)
+        if let answer {
+            let parts = answer.split(separator: " ")
+            noteVisit(parts.count == 4
+                ? "popup page answers: state \(parts[0]), \(parts[1]) scripts, \(parts[3]) files (\(parts[2]) unfinished), progress \(progress)%"
+                : "popup page answers: \(answer.prefix(80)), progress \(progress)%", for: id)
+        } else {
+            noteVisit("popup page doesn\u{2019}t answer within 3 s (its page is busy or stuck), progress \(progress)%", for: id)
+        }
+        while Date().timeIntervalSince(tapped) < 30 {
+            try? await Task.sleep(for: .seconds(1))
+            let seconds = Int(Date().timeIntervalSince(tapped))
+            if popupAsked[id] != nil {
+                noteVisit("WebKit asked for the popup after \(seconds) s", for: id)
+                return
+            }
+            if !webView.isLoading {
+                noteVisit("popup page finished loading after \(seconds) s", for: id)
+                return
+            }
+        }
+        noteVisit("popup page still loading after 30 s, progress \(Int(webView.estimatedProgress * 100))%", for: id)
+    }
+
+    /// What a slow popup page said when asked how far it got.
+    private final class PopupProbeReply {
+        var text: String?
     }
 
     /// When WebKit last asked to show an extension's popup.
