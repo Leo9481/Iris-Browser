@@ -6,15 +6,7 @@
     {
       "layers": [
         {
-          "image-name": "IrisBackground.png",
-          "name": "IrisBackground"
-        }
-      ],
-      "specular": false
-    },
-    {
-      "layers": [
-        {
+          "glass": true,
           "image-name": "IrisFlower.png",
           "name": "IrisFlower"
         }
@@ -23,7 +15,25 @@
         "kind": "neutral",
         "opacity": 0.35
       },
-      "specular": true
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "IrisBackground.png",
+          "name": "IrisBackground"
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
     }
   ],
   "supported-platforms": {
