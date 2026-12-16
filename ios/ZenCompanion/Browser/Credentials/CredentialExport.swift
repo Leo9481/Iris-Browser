@@ -13,7 +13,7 @@ enum CredentialExport {
 
         var errorDescription: String? {
             switch self {
-            case .noWindow: String(localized: "Z-Browser couldn\u{2019}t open the export.")
+            case .noWindow: String(localized: "Iris couldn\u{2019}t open the export.")
             case .nothingToMove: String(localized: "These logins have no password to move.")
             }
         }
@@ -43,7 +43,7 @@ enum CredentialExport {
             accounts: [account],
             formatVersion: options.formatVersion,
             exporterRelyingPartyIdentifier: "leo9481.github.io",
-            exporterDisplayName: "Z-Browser",
+            exporterDisplayName: "Iris",
             timestamp: .now
         ))
         return items.count

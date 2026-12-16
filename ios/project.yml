@@ -71,8 +71,8 @@ targets:
     info:
       path: ZenCompanion/Info.plist
       properties:
-        CFBundleDisplayName: Z-Browser
-        CFBundleName: Z-Browser
+        CFBundleDisplayName: Iris
+        CFBundleName: Iris
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         # The app's own link form, zbrowser://open?url=<address>, works without
@@ -101,13 +101,13 @@ targets:
           # Google result clicks 302 from https://www.google.com/goto to cleartext
           # http hosts. WKWebView drops that hop unless web content is exempt.
           NSAllowsArbitraryLoadsInWebContent: true
-        NSLocalNetworkUsageDescription: Z-Browser loads the icon of a synced tab from the tab's own address, which may be a device on your local network.
+        NSLocalNetworkUsageDescription: Iris loads the icon of a synced tab from the tab's own address, which may be a device on your local network.
         # Asked only after a website in the browser wants them and the reader allows it.
         NSCameraUsageDescription: Websites you allow in the browser can use your camera, and you can scan a VPN server's QR code with it.
         NSMicrophoneUsageDescription: Websites you allow in the browser can use your microphone, and your screen recordings can include your voice.
         NSLocationWhenInUseUsageDescription: Websites you allow in the browser can use your location.
         # Only with Settings → Pages & tabs → Lock private tabs on.
-        NSFaceIDUsageDescription: Z-Browser uses Face ID to unlock your private tabs, passkeys, saved passwords and contact info.
+        NSFaceIDUsageDescription: Iris uses Face ID to unlock your private tabs, passkeys, saved passwords and contact info.
         # Asked only when a long press on an image saves it to the photo library.
         NSPhotoLibraryAddUsageDescription: Images you save from a website and your screen recordings go to your photo library.
         # Downloads land in Documents, which Files shows under On My iPhone.
@@ -175,8 +175,8 @@ targets:
     info:
       path: CredentialProvider/Info.plist
       properties:
-        CFBundleDisplayName: Z-Browser
-        CFBundleName: Z-Browser
+        CFBundleDisplayName: Iris
+        CFBundleName: Iris
         CFBundlePackageType: XPC!
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -223,15 +223,15 @@ targets:
     info:
       path: ShareExtension/Info.plist
       properties:
-        CFBundleDisplayName: Z-Browser
-        CFBundleName: Z-Browser
+        CFBundleDisplayName: Iris
+        CFBundleName: Iris
         CFBundlePackageType: XPC!
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Z-Browser loads the icon of a synced tab from the tab's own address, which may be a device on your local network.
+        NSLocalNetworkUsageDescription: Iris loads the icon of a synced tab from the tab's own address, which may be a device on your local network.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

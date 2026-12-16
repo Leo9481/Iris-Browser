@@ -745,8 +745,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         var fromWebKit: [ExtensionErrorEntry] = []
         var seen = Set<String>()
         for (index, visit) in (siteVisits[id] ?? []).reversed().enumerated() {
-            fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Z-Browser", message: visit.message))
-            seen.insert("Z-Browser|\(visit.message)")
+            fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Iris", message: visit.message))
+            seen.insert("Iris|\(visit.message)")
         }
         func addWebKit(_ place: String, _ message: String) {
             guard !message.isEmpty, seen.insert("\(place)|\(message)").inserted else { return }
@@ -771,11 +771,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             var shown = fromWebKit
             if let saved = SavedExtensionLog.load(for: id) {
                 let time = saved.savedAt.formatted(date: .abbreviated, time: .standard)
-                shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Z-Browser",
+                shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Iris",
                     message: "the lines below this one were saved at \(time)"), at: shown.count)
                 shown += saved.entries.filter { seen.insert("\($0.place)|\($0.message)").inserted }
             }
-            shown.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Z-Browser",
+            shown.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Iris",
                 message: "couldn\u{2019}t read the extension\u{2019}s own log: its pages don\u{2019}t answer (busy or stuck)"), at: 0)
             return .entries(shown)
         case .ran(let result): value = result

@@ -144,7 +144,7 @@ actor SendTabService {
             state.commandIndex = 0
         }
         let keys = try publishedKeys(state: state, kBHex: account.kBHex)
-        let name = await MainActor.run { "Z-Browser on \(UIDevice.current.model)" }
+        let name = await MainActor.run { "Iris on \(UIDevice.current.model)" }
         var body: [String: Any] = [
             "name": name,
             "type": "mobile",

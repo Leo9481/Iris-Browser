@@ -199,7 +199,7 @@ struct ZBrowserCodeEntry: View {
         case .check(let reason, _): reason
         case .create:
             firstEntry == nil
-                ? String(localized: "Choose a 6-digit Z-Browser code")
+                ? String(localized: "Choose a 6-digit Iris code")
                 : String(localized: "Enter the new code again")
         }
     }
@@ -303,7 +303,7 @@ struct ZBrowserCodeEntry: View {
         guard case .check(let reason, true) = mode else { return }
         Task {
             let context = LAContext()
-            context.localizedFallbackTitle = String(localized: "Use Z-Browser code")
+            context.localizedFallbackTitle = String(localized: "Use Iris code")
             if (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) == true {
                 finish(.confirmed)
             }

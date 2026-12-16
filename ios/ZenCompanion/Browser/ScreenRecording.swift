@@ -238,8 +238,8 @@ final class ScreenRecording {
             return String(localized: "The recording couldn't be saved.")
         }
         return allowed
-            ? String(localized: "Photos couldn't take the recording, so it's in the Files app instead: Z-Browser › \(folder).")
-            : String(localized: "Z-Browser can't add to Photos, so the recording is in the Files app instead: Z-Browser › \(folder).")
+            ? String(localized: "Photos couldn't take the recording, so it's in the Files app instead: Iris › \(folder).")
+            : String(localized: "Iris can't add to Photos, so the recording is in the Files app instead: Iris › \(folder).")
     }
 
     /// Moves the video into the app's folder in the Files app.
@@ -250,7 +250,7 @@ final class ScreenRecording {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = "Z-Browser \(formatter.string(from: .now))"
+        let name = "Iris \(formatter.string(from: .now))"
         var target = directory.appendingPathComponent("\(name).mp4")
         var number = 2
         while manager.fileExists(atPath: target.path) {
@@ -1060,7 +1060,7 @@ struct ScreenRecordingMenuRows: View {
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.6))
                     } else {
-                        Text("Only Z-Browser, smoother than iOS's recorder")
+                        Text("Only Iris, smoother than iOS's recorder")
                             .zenFont(13, design: .rounded)
                             .foregroundStyle(Color.primary.opacity(0.6))
                             .fixedSize(horizontal: false, vertical: true)

@@ -17,7 +17,7 @@ struct ZBrowserCodeSettingsPage: View {
 
     var body: some View {
         SettingsSubpage(title: "Security", scheme: scheme) {
-            SettingsSection(title: "Z-Browser code", scheme: scheme) {
+            SettingsSection(title: "Iris code", scheme: scheme) {
                 codeSection
             }
 
@@ -27,7 +27,7 @@ struct ZBrowserCodeSettingsPage: View {
                     systemImage: code.isSet ? "lock.rectangle" : "faceid",
                     scheme: scheme,
                     subtitle: code.isSet
-                        ? "Z-Browser code every time you open them"
+                        ? "Iris code every time you open them"
                         : "Face ID or passcode every time you open them",
                     isOn: Binding(
                         get: { privateTabs.lockEnabled },
@@ -60,7 +60,7 @@ struct ZBrowserCodeSettingsPage: View {
     private var autofillSection: some View {
         VStack(spacing: 0) {
             SettingsToggleRow(
-                title: code.isSet ? "Z-Browser code before filling" : "Face ID before filling",
+                title: code.isSet ? "Iris code before filling" : "Face ID before filling",
                 systemImage: code.isSet ? "lock.rectangle" : "faceid",
                 scheme: scheme,
                 subtitle: "Usernames in Hybrid mode, and to see them",
@@ -104,7 +104,7 @@ struct ZBrowserCodeSettingsPage: View {
         }
         .liftCard(scheme)
 
-        Text("Saved passwords always ask for Face ID, the passcode or the Z-Browser code before filling.")
+        Text("Saved passwords always ask for Face ID, the passcode or the Iris code before filling.")
             .zenFont(13, design: .rounded)
             .foregroundStyle(Palette.ink(scheme).opacity(0.55))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,7 +114,7 @@ struct ZBrowserCodeSettingsPage: View {
     private var codeSection: some View {
         VStack(spacing: 0) {
             SettingsToggleRow(
-                title: "Use a Z-Browser code",
+                title: "Use an Iris code",
                 systemImage: "lock.rectangle",
                 scheme: scheme,
                 subtitle: "Asked instead of the iPhone\u{2019}s passcode",
@@ -189,11 +189,11 @@ struct ZBrowserCodeSettingsPage: View {
         defer { working = false }
         message = nil
         if DeviceOwner.hasPasscode {
-            guard await DeviceOwner.confirm(String(localized: "Set a Z-Browser code")) else { return }
+            guard await DeviceOwner.confirm(String(localized: "Set an Iris code")) else { return }
         }
         guard let new = await ZBrowserCodePrompt.create() else { return }
         message = await code.set(new)
-            ? String(localized: "The Z-Browser code is on.")
+            ? String(localized: "The Iris code is on.")
             : String(localized: "The code couldn\u{2019}t be saved. Try again.")
     }
 
@@ -203,12 +203,12 @@ struct ZBrowserCodeSettingsPage: View {
         working = true
         defer { working = false }
         message = nil
-        guard await ZBrowserCodePrompt.ask(reason: String(localized: "Turn off the Z-Browser code"), faceID: false) else { return }
+        guard await ZBrowserCodePrompt.ask(reason: String(localized: "Turn off the Iris code"), faceID: false) else { return }
         code.remove()
         if DeviceOwner.hasPasscode {
-            message = String(localized: "The Z-Browser code is off. The locks ask for Face ID or the iPhone\u{2019}s passcode again.")
+            message = String(localized: "The Iris code is off. The locks ask for Face ID or the iPhone\u{2019}s passcode again.")
         } else {
-            message = String(localized: "The Z-Browser code is off. Without a passcode on this iPhone, saved passwords can\u{2019}t be used until you set a code again.")
+            message = String(localized: "The Iris code is off. Without a passcode on this iPhone, saved passwords can\u{2019}t be used until you set a code again.")
         }
     }
 
@@ -229,7 +229,7 @@ struct ZBrowserCodeSettingsPage: View {
         working = true
         defer { working = false }
         message = nil
-        guard await ZBrowserCodePrompt.ask(reason: String(localized: "Enter your current Z-Browser code"), faceID: false),
+        guard await ZBrowserCodePrompt.ask(reason: String(localized: "Enter your current Iris code"), faceID: false),
               let new = await ZBrowserCodePrompt.create() else { return }
         message = await code.set(new)
             ? String(localized: "The code was changed.")

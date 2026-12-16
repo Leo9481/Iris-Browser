@@ -397,7 +397,7 @@ private struct WebExtensionDetailPage: View {
                 ) {
                     Button("Remove", role: .destructive) { store.remove(id) }
                 } message: {
-                    Text("The extension and its files are removed from Z-Browser.")
+                    Text("The extension and its files are removed from Iris.")
                 }
             }
             .liftCard(scheme)
@@ -614,7 +614,7 @@ struct WebExtensionReviewView: View {
                 if !draft.compatibility.isEmpty {
                     SettingsSection(title: "May not work here", scheme: scheme) {
                         WebExtensionLines(lines: draft.compatibility.shown(), empty: "", scheme: scheme)
-                        Text("WebKit, the engine Z-Browser uses, doesn\u{2019}t support these, so the parts of the extension that need them won\u{2019}t work. You can still install it.")
+                        Text("WebKit, the engine Iris uses, doesn\u{2019}t support these, so the parts of the extension that need them won\u{2019}t work. You can still install it.")
                             .zenFont(13, design: .rounded)
                             .foregroundStyle(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)

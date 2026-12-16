@@ -399,7 +399,7 @@ struct SettingsSheet: View {
                         title: "Security",
                         systemImage: "lock.rectangle",
                         scheme: scheme,
-                        subtitle: ZBrowserCode.shared.isSet ? "Z-Browser code on" : nil
+                        subtitle: ZBrowserCode.shared.isSet ? "Iris code on" : nil
                     ) {
                         SettingsChevron(scheme: scheme)
                     }
@@ -817,7 +817,7 @@ private struct PagesSettingsPage: View {
                 }
                 .liftCard(scheme)
 
-                Text("After you leave Z-Browser, the open page stays as it was for this long, instead of loading again when you come back. Uses a little battery meanwhile.")
+                Text("After you leave Iris, the open page stays as it was for this long, instead of loading again when you come back. Uses a little battery meanwhile.")
                     .zenFont(12, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                     .padding(.horizontal, 4)
@@ -901,9 +901,9 @@ private struct PrivacySettingsPage: View {
                 )
                 .liftCard(scheme)
 
-                note("When on, Z-Browser changes a few pixels in canvas drawings and WebGL images, and audio samples by a millionth, before a page reads them. You can\u{2019}t see or hear it, but the fingerprints pages make from them change on every site and at every launch. It takes effect on the next page you open.")
+                note("When on, Iris changes a few pixels in canvas drawings and WebGL images, and audio samples by a millionth, before a page reads them. You can\u{2019}t see or hear it, but the fingerprints pages make from them change on every site and at every launch. It takes effect on the next page you open.")
 
-                note("Most people don\u{2019}t need it: iOS already scrambles these fingerprints for each site, in normal and private tabs. Turn it on for a backup in case a site gets around Apple\u{2019}s protection, or a future iOS changes it. Leave it off if photo editors, drawing pages or \u{201C}are you human\u{201D} checks misbehave, or if you want Z-Browser to look just like Safari: a careful page can sometimes tell these functions were changed, and that alone makes you stand out.")
+                note("Most people don\u{2019}t need it: iOS already scrambles these fingerprints for each site, in normal and private tabs. Turn it on for a backup in case a site gets around Apple\u{2019}s protection, or a future iOS changes it. Leave it off if photo editors, drawing pages or \u{201C}are you human\u{201D} checks misbehave, or if you want Iris to look just like Safari: a careful page can sometimes tell these functions were changed, and that alone makes you stand out.")
 
                 SettingsToggleRow(
                     title: "Privacy signals",
@@ -1048,7 +1048,7 @@ private struct BrowsingDataSettingsPage: View {
                 .disabled(kinds.isEmpty || isClearing)
                 .liftCard(scheme)
 
-                Text("Passkeys and passwords saved in Z-Browser are under Autofill; others live in the iOS Passwords app. Private tabs keep nothing once they close, but the sign-ins you choose to keep.")
+                Text("Passkeys and passwords saved in Iris are under Autofill; others live in the iOS Passwords app. Private tabs keep nothing once they close, but the sign-ins you choose to keep.")
                     .zenFont(12, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                     .padding(.horizontal, 4)
@@ -1319,7 +1319,7 @@ private struct BackupSettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Text("A backup holds all your settings, site permissions, userscripts and open tabs. Automatic backups run when Z-Browser opens or comes to the front and the last one is older than the interval. The folder keeps the newest \(BrowserBackup.keptBackups).")
+            Text("A backup holds all your settings, site permissions, userscripts and open tabs. Automatic backups run when Iris opens or comes to the front and the last one is older than the interval. The folder keeps the newest \(BrowserBackup.keptBackups).")
                 .zenFont(13, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.55))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1349,13 +1349,13 @@ private struct BackupSettingsPage: View {
             Text(verbatim: Self.summary(of: file))
         }
         .alert("Backup restored", isPresented: $restored) {
-            Button("Close Z-Browser") {
+            Button("Close Iris") {
                 UserDefaults.standard.synchronize()
                 AppGroup.defaults.synchronize()
                 exit(0)
             }
         } message: {
-            Text("Z-Browser closes now so everything starts with the restored settings. Open it again from the Home Screen.")
+            Text("Iris closes now so everything starts with the restored settings. Open it again from the Home Screen.")
         }
     }
 
@@ -1414,7 +1414,7 @@ private struct BackupSettingsPage: View {
         if file.vault != nil {
             text += "\n\n" + String(localized: "It has a locked part (sign-ins, VPN, website logins, history, private tabs). Enter its password to restore it too.")
         }
-        text += "\n\n" + String(localized: "Your current settings are replaced. The tabs are added to the ones open now. Z-Browser closes afterwards; open it again.")
+        text += "\n\n" + String(localized: "Your current settings are replaced. The tabs are added to the ones open now. Iris closes afterwards; open it again.")
         return text
     }
 }
@@ -1657,7 +1657,7 @@ private struct BrowserVPNSettingsPage: View {
                 .liftCard(scheme)
             }
 
-            Text("Some sites refuse visitors coming from a VPN, or their videos won\u{2019}t play through one. The sites here go out directly, without the VPN, and see your real address. While a video plays, Z-Browser finds the servers its player loads from and asks before they skip the VPN too; the ones you allow are listed under each site.")
+            Text("Some sites refuse visitors coming from a VPN, or their videos won\u{2019}t play through one. The sites here go out directly, without the VPN, and see your real address. While a video plays, Iris finds the servers its player loads from and asks before they skip the VPN too; the ones you allow are listed under each site.")
                 .zenFont(13, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.55))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1680,7 +1680,7 @@ private struct BrowserVPNSettingsPage: View {
                 .liftCard(scheme)
             }
 
-            Text("A profile is a set of servers for one purpose, like \u{201C}Fast\u{201D} with nearby servers for low latency, or one for each country you want to browse from. The servers in the profile in use are tried in order: if one stops answering, the next takes over. If none answers, the VPN turns off and tells you. Switch profiles here or from the browser\u{2019}s menu.\n\nOnly Z-Browser\u{2019}s pages go through the VPN; the rest of the phone doesn\u{2019}t. The configs stay on this phone, in the Keychain.")
+            Text("A profile is a set of servers for one purpose, like \u{201C}Fast\u{201D} with nearby servers for low latency, or one for each country you want to browse from. The servers in the profile in use are tried in order: if one stops answering, the next takes over. If none answers, the VPN turns off and tells you. Switch profiles here or from the browser\u{2019}s menu.\n\nOnly Iris\u{2019}s pages go through the VPN; the rest of the phone doesn\u{2019}t. The configs stay on this phone, in the Keychain.")
                 .zenFont(13, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.55))
                 .frame(maxWidth: .infinity, alignment: .leading)

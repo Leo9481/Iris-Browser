@@ -555,7 +555,7 @@ final class PasskeyAuthenticator {
         let candidates = store.passkeys(for: rpID).filter { allowed.isEmpty || allowed.contains($0.credentialID) }
         guard !candidates.isEmpty else {
             model.showNotice(
-                String(localized: "No Z-Browser passkey for \(rpID). Sign in another way."),
+                String(localized: "No Iris passkey for \(rpID). Sign in another way."),
                 symbol: "key"
             )
             answer.send(PasskeyBridge.failure("NotAllowedError"))

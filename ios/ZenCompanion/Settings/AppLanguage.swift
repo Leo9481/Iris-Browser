@@ -155,7 +155,7 @@ struct LanguageSettingsSection: View {
                 .liftCard(scheme)
 
                 if upcoming != AppLanguage.current {
-                    Text("Z-Browser switches to \(AppLanguage.name(upcoming)) the next time it opens. Close it from the app switcher and open it again.")
+                    Text("Iris switches to \(AppLanguage.name(upcoming)) the next time it opens. Close it from the app switcher and open it again.")
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                         .padding(.horizontal, 4)

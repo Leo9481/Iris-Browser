@@ -90,7 +90,7 @@ enum WebClip {
             "PayloadUUID": profileID,
             "PayloadDisplayName": String(localized: "\(name) on the Home Screen"),
             "PayloadDescription": String(localized: "Adds \(name) to the Home Screen as a web app."),
-            "PayloadOrganization": "Z-Browser",
+            "PayloadOrganization": "Iris",
             "PayloadRemovalDisallowed": false,
             "PayloadContent": [clip],
         ]
