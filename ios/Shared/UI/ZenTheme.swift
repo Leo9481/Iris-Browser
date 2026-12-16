@@ -143,6 +143,9 @@ private struct RimStroke<S: InsettableShape>: View {
                     LinearGradient(colors: [tokens.rimTop, tokens.rim], startPoint: .top, endPoint: .bottom),
                     lineWidth: 0.75
                 )
+                // A caller asking for a fainter rim than the default gets
+                // it here too.
+                .opacity(min(1, opacity / Palette.rimOpacity))
             }
         }
         .allowsHitTesting(false)

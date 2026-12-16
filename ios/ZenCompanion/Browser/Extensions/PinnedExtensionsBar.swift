@@ -91,6 +91,10 @@ struct PinnedExtensionsBar: View {
                                     .monospacedDigit()
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
+                                    // The text is the extension's own: kept
+                                    // short so it can't spill over the
+                                    // buttons beside it.
+                                    .frame(maxWidth: 30)
                                     .padding(.horizontal, 4)
                                     .frame(minWidth: 15, minHeight: 15)
                                     .background(badgeColor, in: Capsule())

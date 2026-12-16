@@ -133,7 +133,19 @@ private struct RaindropFolderList: View {
         .background {
             if iris { IrisBackground(sheet: true).ignoresSafeArea() }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search bookmarks"))
+        // At the top the list holds collections; inside one, bookmarks.
+        .searchable(
+            text: $query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Text(parentID == nil ? "Search collections" : "Search bookmarks")
+        )
+        // A search can hide every loaded row, so no row's appearance asks
+        // for the next page: keep loading while few rows match.
+        .task(id: "\(query)|\(items.count)") {
+            if parentID != nil, !query.trimmingCharacters(in: .whitespaces).isEmpty, shownItems.count < 15 {
+                await loadMore()
+            }
+        }
         .navigationTitle(Text(verbatim: title))
         .navigationBarTitleDisplayMode(.inline)
         // On the list itself: a task on a section inside a list never runs.
@@ -237,7 +249,7 @@ private struct RaindropFolderList: View {
             }
         }
         .onAppear {
-            if item.id == items.last?.id { Task { await loadMore() } }
+            if item.id == shownItems.last?.id { Task { await loadMore() } }
         }
     }
 
@@ -250,6 +262,9 @@ private struct RaindropFolderList: View {
             items += next.filter { new in !items.contains { $0.id == new.id } }
             page += 1
             finished = next.count < 50
+        } catch is CancellationError {
+            // A newer search took over; it loads the page itself.
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
             self.error = error.localizedDescription
         }

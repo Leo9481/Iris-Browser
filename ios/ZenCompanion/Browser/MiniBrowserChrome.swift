@@ -344,7 +344,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Safari's [Private | N Tabs]. The selected side sits on a lighter pill.
     private var sectionSwitch: some View {
         HStack(spacing: 2) {
-            sectionSide(title: "Private", selected: pages.showsPrivate) { onSwitchSection(true) }
+            sectionSide(title: "Private", selected: pages.showsPrivate, isPrivate: true) { onSwitchSection(true) }
             sectionSide(
                 title: "\(pages.normalPageCount) Tabs",
                 selected: !pages.showsPrivate
@@ -367,7 +367,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         let spacing: CGFloat = compact ? 5 : 8
         return VStack(spacing: spacing) {
             VStack(spacing: 2) {
-                sectionSide(title: "Private", selected: pages.showsPrivate, stacked: true) { onSwitchSection(true) }
+                sectionSide(title: "Private", selected: pages.showsPrivate, stacked: true, isPrivate: true) { onSwitchSection(true) }
                 sectionSide(
                     title: "\(pages.normalPageCount) Tabs",
                     selected: !pages.showsPrivate,
@@ -404,6 +404,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         title: LocalizedStringKey,
         selected: Bool,
         stacked: Bool = false,
+        isPrivate: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -418,7 +419,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 .background {
                     if selected {
                         Capsule(style: .continuous)
-                            .fill(sectionFill(isPrivate: title == "Private"))
+                            .fill(sectionFill(isPrivate: isPrivate))
                     }
                 }
                 .contentShape(Capsule())

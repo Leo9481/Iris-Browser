@@ -123,16 +123,17 @@ struct ThemeTokens {
 
 /// The chosen theme. Views that read it through `Palette` redraw when it
 /// changes: Observation tracks the read wherever it happens in a body.
+/// Kept in the App Group, so the share sheet draws the same theme.
 @Observable
 final class ThemeStore {
     static let shared = ThemeStore()
 
     var theme: AppTheme {
-        didSet { UserDefaults.standard.set(theme.rawValue, forKey: AppTheme.storageKey) }
+        didSet { AppGroup.defaults.set(theme.rawValue, forKey: AppTheme.storageKey) }
     }
 
     private init() {
-        theme = UserDefaults.standard.string(forKey: AppTheme.storageKey)
+        theme = AppGroup.defaults.string(forKey: AppTheme.storageKey)
             .flatMap(AppTheme.init(rawValue:)) ?? .irisTwilight
     }
 }
@@ -234,6 +235,8 @@ struct IrisIconBadge: View {
                     shape.strokeBorder(color.opacity(isOn ? 0 : 0.30), lineWidth: 0.75)
                 }
                 .animation(.easeOut(duration: 0.2), value: isOn)
+                // Decoration: the row's text says what it is.
+                .accessibilityHidden(true)
         }
     }
 
@@ -308,6 +311,7 @@ struct MenuRowIcon: View {
         } else {
             IrisIconBadge(systemName: systemName, isOn: isOn, side: small ? 24 : 28)
                 .frame(width: 28)
+                .accessibilityHidden(true)
         }
     }
 }
