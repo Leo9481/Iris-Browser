@@ -630,11 +630,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     .padding(.horizontal, 4)
             }
 
+            // Four groups, the rarest at the top. The page's own controls
+            // sit last, nearest the thumb.
             IrisSectionLabel(title: "Capture & calls")
                 .padding(.top, 4)
 
-            // The camera: ring light and back flash. Then the site's own
-            // keeping: a private page's sign-in, or a page's history.
             // The big cards are AnyView: nested whole, the menu's view type
             // got so deep that resolving it ran out of stack and crashed.
             AnyView(VStack(spacing: 0) {
@@ -654,38 +654,15 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 } onStop: {
                     ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
                 }
-                rowDivider
-                if model.isPrivate {
-                    PrivateSignInRow(model: model, ink: ink)
-                } else {
-                    HistoryAutoDeleteRow(host: model.blockingHost, ink: ink)
-                }
             }
             .padding(.horizontal, 14)
             .liftCard(scheme))
 
-            IrisSectionLabel(title: "Page controls")
+            IrisSectionLabel(title: "Links & files")
                 .padding(.top, 4)
 
-            // The page tools, grouped into one card. The rows keep their
-            // dividers inside it, so the card reads as a list rather than
-            // four chips.
             AnyView(VStack(spacing: 0) {
-                // With dark mode on: the same switch for this site.
-                darkModeRows
-                if pages.keepsOnlyChosenPages {
-                    keepRow
-                    rowDivider
-                }
-                desktopRow
-                rowDivider
                 appLinksRow
-                rowDivider
-                zoomRow
-                rowDivider
-                historyRow
-                rowDivider
-                forgetSiteRow
                 rowDivider
                 downloadsRow
                 rowDivider
@@ -696,9 +673,44 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .padding(.horizontal, 14)
             .liftCard(scheme))
 
-            // Its own card: one destination, not a group.
-            siteSettingsRow
-                .liftCard(scheme)
+            IrisSectionLabel(title: "Site & history")
+                .padding(.top, 4)
+
+            // What the browser keeps of this site, and its settings.
+            AnyView(VStack(spacing: 0) {
+                if model.isPrivate {
+                    PrivateSignInRow(model: model, ink: ink)
+                } else {
+                    HistoryAutoDeleteRow(host: model.blockingHost, ink: ink)
+                }
+                rowDivider
+                historyRow
+                rowDivider
+                forgetSiteRow
+                rowDivider
+                // The row pads itself for a card of its own.
+                siteSettingsRow
+                    .padding(.horizontal, -14)
+            }
+            .padding(.horizontal, 14)
+            .liftCard(scheme))
+
+            IrisSectionLabel(title: "This page")
+                .padding(.top, 4)
+
+            AnyView(VStack(spacing: 0) {
+                if pages.keepsOnlyChosenPages {
+                    keepRow
+                    rowDivider
+                }
+                // With dark mode on: the same switch for this site.
+                darkModeRows
+                desktopRow
+                rowDivider
+                zoomRow
+            }
+            .padding(.horizontal, 14)
+            .liftCard(scheme))
 
             if !BrowserVPN.shared.usableProfiles.isEmpty {
                 AnyView(VStack(spacing: 0) {

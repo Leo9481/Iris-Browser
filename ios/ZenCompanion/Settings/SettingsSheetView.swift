@@ -284,10 +284,19 @@ struct SettingsSheet: View {
 
     // MARK: Browser
 
-    /// Three rows, each opening its own page. No values on the right: the
-    /// choices are made on the page, not previewed here.
+    /// The browser's pages in four groups, each row opening its own page.
+    /// No values on the right, apart from a short status: the choices are
+    /// made on the page, not previewed here.
+    @ViewBuilder
     private var browserSection: some View {
-        SettingsSection(title: "Browser", scheme: scheme) {
+        generalSection
+        privacySection
+        toolsSection
+        syncSection
+    }
+
+    private var generalSection: some View {
+        SettingsSection(title: "General", scheme: scheme) {
             VStack(spacing: 0) {
                 NavigationLink {
                     SearchSettingsPage(model: model, scheme: scheme)
@@ -337,9 +346,14 @@ struct SettingsSheet: View {
                     }
                 }
                 .buttonStyle(PressedButtonStyle())
+            }
+            .liftCard(scheme)
+        }
+    }
 
-                SettingsHairline(scheme: scheme)
-
+    private var privacySection: some View {
+        SettingsSection(title: "Privacy & security", scheme: scheme) {
+            VStack(spacing: 0) {
                 NavigationLink {
                     PrivacySettingsPage(scheme: scheme)
                 } label: {
@@ -356,12 +370,13 @@ struct SettingsSheet: View {
                 SettingsHairline(scheme: scheme)
 
                 NavigationLink {
-                    BrowsingDataSettingsPage(scheme: scheme)
+                    ZBrowserCodeSettingsPage(scheme: scheme)
                 } label: {
                     SettingsRow(
-                        title: "Browsing data",
-                        systemImage: "clock.arrow.circlepath",
-                        scheme: scheme
+                        title: "Security",
+                        systemImage: "lock.rectangle",
+                        scheme: scheme,
+                        subtitle: ZBrowserCode.shared.isSet ? "Iris code on" : nil
                     ) {
                         SettingsChevron(scheme: scheme)
                     }
@@ -393,13 +408,12 @@ struct SettingsSheet: View {
                 SettingsHairline(scheme: scheme)
 
                 NavigationLink {
-                    ZBrowserCodeSettingsPage(scheme: scheme)
+                    BrowsingDataSettingsPage(scheme: scheme)
                 } label: {
                     SettingsRow(
-                        title: "Security",
-                        systemImage: "lock.rectangle",
-                        scheme: scheme,
-                        subtitle: ZBrowserCode.shared.isSet ? "Iris code on" : nil
+                        title: "Browsing data",
+                        systemImage: "clock.arrow.circlepath",
+                        scheme: scheme
                     ) {
                         SettingsChevron(scheme: scheme)
                     }
@@ -408,6 +422,26 @@ struct SettingsSheet: View {
 
                 SettingsHairline(scheme: scheme)
 
+                NavigationLink {
+                    BrowserVPNSettingsPage(scheme: scheme)
+                } label: {
+                    SettingsRow(
+                        title: "Browser VPN",
+                        systemImage: "lock.shield",
+                        scheme: scheme
+                    ) {
+                        SettingsChevron(scheme: scheme)
+                    }
+                }
+                .buttonStyle(PressedButtonStyle())
+            }
+            .liftCard(scheme)
+        }
+    }
+
+    private var toolsSection: some View {
+        SettingsSection(title: "Tools", scheme: scheme) {
+            VStack(spacing: 0) {
                 NavigationLink {
                     TranslationSettingsPage(scheme: scheme)
                 } label: {
@@ -424,11 +458,11 @@ struct SettingsSheet: View {
                 SettingsHairline(scheme: scheme)
 
                 NavigationLink {
-                    UserScriptSettingsPage(scheme: scheme)
+                    DownloadsSettingsPage(scheme: scheme)
                 } label: {
                     SettingsRow(
-                        title: "Userscripts",
-                        systemImage: "curlybraces",
+                        title: "Downloads",
+                        systemImage: "arrow.down.circle",
                         scheme: scheme
                     ) {
                         SettingsChevron(scheme: scheme)
@@ -454,41 +488,31 @@ struct SettingsSheet: View {
                 SettingsHairline(scheme: scheme)
 
                 NavigationLink {
+                    UserScriptSettingsPage(scheme: scheme)
+                } label: {
+                    SettingsRow(
+                        title: "Userscripts",
+                        systemImage: "curlybraces",
+                        scheme: scheme
+                    ) {
+                        SettingsChevron(scheme: scheme)
+                    }
+                }
+                .buttonStyle(PressedButtonStyle())
+            }
+            .liftCard(scheme)
+        }
+    }
+
+    private var syncSection: some View {
+        SettingsSection(title: "Sync & backup", scheme: scheme) {
+            VStack(spacing: 0) {
+                NavigationLink {
                     RaindropSettingsPage(scheme: scheme)
                 } label: {
                     SettingsRow(
                         title: "Raindrop",
                         systemImage: "cloud",
-                        scheme: scheme
-                    ) {
-                        SettingsChevron(scheme: scheme)
-                    }
-                }
-                .buttonStyle(PressedButtonStyle())
-
-                SettingsHairline(scheme: scheme)
-
-                NavigationLink {
-                    BrowserVPNSettingsPage(scheme: scheme)
-                } label: {
-                    SettingsRow(
-                        title: "Browser VPN",
-                        systemImage: "lock.shield",
-                        scheme: scheme
-                    ) {
-                        SettingsChevron(scheme: scheme)
-                    }
-                }
-                .buttonStyle(PressedButtonStyle())
-
-                SettingsHairline(scheme: scheme)
-
-                NavigationLink {
-                    DownloadsSettingsPage(scheme: scheme)
-                } label: {
-                    SettingsRow(
-                        title: "Downloads",
-                        systemImage: "arrow.down.circle",
                         scheme: scheme
                     ) {
                         SettingsChevron(scheme: scheme)
