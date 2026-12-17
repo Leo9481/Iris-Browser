@@ -185,7 +185,7 @@ private struct AppStoreExtensionGuide: View {
 
             SettingsSection(title: "Get the .ipa", scheme: scheme) {
                 VStack(alignment: .leading, spacing: 12) {
-                    paragraph("On a computer, install ipatool (github.com/majd/ipatool) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:")
+                    paragraph("On a computer, download ipatool version 2.7.0 from github.com/majd/ipatool/releases (newer versions can\u{2019}t find the account\u{2019}s country for now) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:")
                     Text(verbatim: Self.commands)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Palette.ink(scheme).opacity(0.85))
@@ -193,7 +193,8 @@ private struct AppStoreExtensionGuide: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                         .background(Palette.ink(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    paragraph("Free apps are added to the account as they download; paid ones must be bought with that account first.")
+                    paragraph("On Windows, type .\\ipatool.exe instead of ipatool. The search lists each app\u{2019}s bundleID: put it after --bundle-identifier.")
+                    paragraph("Paid apps must be bought with that account first. If getting a free one fails (a billing problem, or a long error), get it once with that Apple ID in the App Store of a Mac, iPhone or iPad the app is made for, then download again without --purchase.")
                 }
                 .padding(16)
                 .liftCard(scheme)
