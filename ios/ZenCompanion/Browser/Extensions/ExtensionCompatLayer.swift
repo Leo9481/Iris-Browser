@@ -262,33 +262,32 @@ enum ExtensionCompatLayer {
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
         // manager's list under a login field): what it put there, a moment
-        // after a field is tapped, for a list that never shows.
+        // after a field is tapped, for a list that never shows. The log keeps
+        // 200 characters a line, so each part has a line of its own.
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
-            return list.some(function (name) { return /\.html$/.test(String(name)); });
+            return list.some(function (name) { return /\.html/.test(String(name)); });
           });
-          var probes = 0;
+          var probes = 0, pending = false;
           var round = function (n) { return Math.round(n); };
           var box = function (el) {
             var r = el.getBoundingClientRect();
             return round(r.left) + "," + round(r.top) + " " + round(r.width) + "x" + round(r.height);
           };
           var describe = function (el) {
-            var cs = getComputedStyle(el), open = "?";
-            try { open = el.matches(":popover-open") ? "yes" : "no"; } catch (e) {}
-            return "<" + el.tagName.toLowerCase().slice(0, 40) + "> at " + box(el)
-              + ", display " + cs.display + ", visibility " + cs.visibility + ", opacity " + cs.opacity
-              + ", position " + cs.position + ", z " + cs.zIndex
-              + (el.hasAttribute("popover") ? ", popover open " + open : "")
-              + (el.shadowRoot ? ", open shadow" : "")
-              + ", style \"" + String(el.getAttribute("style") || "").replace(/\s+/g, " ").slice(0, 140) + "\"";
+            var cs = getComputedStyle(el), open = "";
+            try { if (el.hasAttribute("popover")) open = ", popover " + (el.matches(":popover-open") ? "open" : "closed"); } catch (e) { open = ", popover ?"; }
+            return "<" + el.tagName.toLowerCase().slice(0, 30) + "> " + box(el) + ", " + cs.display + ", " + cs.visibility
+              + ", opacity " + cs.opacity + ", " + cs.position + ", z " + cs.zIndex + open
+              + (el.shadowRoot ? ", open shadow" : "") + ", style " + String(el.getAttribute("style") || "-").replace(/\s+/g, " ").slice(0, 60);
           };
-          if (overlays) document.addEventListener("focusin", function (event) {
-            var field = event.target;
-            if (probes >= 3 || !field || field.tagName !== "INPUT") return;
+          var check = function (field) {
+            if (pending || probes >= 3) return;
+            pending = true;
             probes++;
             setTimeout(function () {
+              pending = false;
               try {
                 var found = [];
                 [document.documentElement, document.body].forEach(function (parent) {
@@ -300,17 +299,35 @@ enum ExtensionCompatLayer {
                   });
                 });
                 var vv = g.visualViewport;
-                note("overlay check on " + location.host + " after tapping a field (" + (field.type || "text") + " at " + box(field)
-                  + (document.activeElement === field ? ", still focused" : ", no longer focused") + "); window "
-                  + innerWidth + "x" + innerHeight + ", scrolled " + round(scrollY)
-                  + (vv ? ", visible area " + round(vv.width) + "x" + round(vv.height) + " from " + round(vv.offsetTop) + ", zoom " + vv.scale.toFixed(2) : "")
-                  + "; " + (found.length ? found.length + " overlay element(s): " + found.slice(0, 4).map(describe).join(" | ") : "no overlay elements on the page"));
+                note("overlay check " + probes + " on " + location.host + ": field " + (field.type || "text") + " " + box(field)
+                  + (document.activeElement === field ? ", focused" : ", not focused") + "; window " + innerWidth + "x" + innerHeight
+                  + (vv ? ", visible " + round(vv.width) + "x" + round(vv.height) + " from " + round(vv.offsetTop) : "")
+                  + ", scrolled " + round(scrollY) + "; " + found.length + " overlay element(s)");
+                found.slice(0, 4).forEach(function (el, i) {
+                  note("overlay check " + probes + "." + (i + 1) + ": " + describe(el));
+                });
               } catch (e) {
                 note("overlay check failed: " + (e && e.message));
               }
             }, 1500);
-          }, true);
-        } catch (e) {}
+          };
+          var onTouch = function (event) {
+            var target = event.target;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return check(target);
+            setTimeout(function () {
+              var active = document.activeElement;
+              if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) check(active);
+            }, 100);
+          };
+          if (overlays) {
+            ["focusin", "click", "touchend"].forEach(function (type) { window.addEventListener(type, onTouch, true); });
+            note("overlay check ready on " + location.host);
+          } else {
+            note("overlay check off: the extension lists no pages for websites");
+          }
+        } catch (e) {
+          note("overlay check couldn't start: " + (e && e.message));
+        }
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
