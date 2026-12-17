@@ -201,19 +201,6 @@ enum ExtensionCompatLayer {
       if (typeof g.cancelIdleCallback !== "function") {
         g.cancelIdleCallback = function (id) { clearTimeout(id); };
       }
-      // Closed shadow roots this world makes, kept (not opened) so the
-      // overlay check below can look inside an extension's own elements.
-      try {
-        if (!g.__zbrowserShadows && typeof Element !== "undefined" && Element.prototype.attachShadow) {
-          g.__zbrowserShadows = new WeakMap();
-          var attach = Element.prototype.attachShadow;
-          Element.prototype.attachShadow = function () {
-            var root = attach.apply(this, arguments);
-            try { g.__zbrowserShadows.set(this, root); } catch (e) {}
-            return root;
-          };
-        }
-      } catch (e) {}
       // Notes in the extension's log the first few kinds of message a
       // page and its content scripts post to each other, which shows
       // whether a website's link to the extension gets an answer.
@@ -274,115 +261,33 @@ enum ExtensionCompatLayer {
           }
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
-        // manager's list under a login field): what it put there, a moment
-        // after a field is tapped, for a list that never shows. The log keeps
-        // 200 characters a line, so each part has a line of its own.
+        // manager's icon and list in a login field) places them from the
+        // window's size and scroll. The iPhone keyboard moves the visible
+        // area without either, so they stay where they were: a resize,
+        // once the keyboard settles, has them placed again.
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
             return list.some(function (name) { return /\.html/.test(String(name)); });
           });
-          var probes = 0, pending = false;
-          var round = function (n) { return Math.round(n); };
-          var box = function (el) {
-            var r = el.getBoundingClientRect();
-            return round(r.left) + "," + round(r.top) + " " + round(r.width) + "x" + round(r.height);
-          };
-          var describe = function (el) {
-            var cs = getComputedStyle(el), open = "";
-            try { if (el.hasAttribute("popover")) open = ", popover " + (el.matches(":popover-open") ? "open" : "closed"); } catch (e) { open = ", popover ?"; }
-            return "<" + el.tagName.toLowerCase().slice(0, 30) + "> " + box(el) + ", " + cs.display + ", " + cs.visibility
-              + ", opacity " + cs.opacity + ", " + cs.position + ", z " + cs.zIndex + open
-              + (el.shadowRoot ? ", open shadow" : "") + ", style " + String(el.getAttribute("style") || "-").replace(/\s+/g, " ").slice(0, 60);
-          };
-          var check = function (field) {
-            if (pending || probes >= 3) return;
-            pending = true;
-            probes++;
-            setTimeout(function () {
-              pending = false;
-              try {
-                var found = [];
-                [document.documentElement, document.body].forEach(function (parent) {
-                  if (!parent) return;
-                  Array.prototype.forEach.call(parent.children, function (el) {
-                    var z = parseInt(getComputedStyle(el).zIndex, 10);
-                    if ((el.tagName.indexOf("-") > 0 || z >= 2147483000 || el.tagName === "IFRAME" && /extension:/.test(el.src))
-                        && found.indexOf(el) < 0) found.push(el);
-                  });
-                });
-                var vv = g.visualViewport;
-                note("overlay check " + probes + " on " + location.host + ": field " + (field.type || "text") + " " + box(field)
-                  + (document.activeElement === field ? ", focused" : ", not focused") + "; window " + innerWidth + "x" + innerHeight
-                  + (vv ? ", visible " + round(vv.width) + "x" + round(vv.height) + " from " + round(vv.offsetTop) : "")
-                  + ", scrolled " + round(scrollY) + "; " + found.length + " overlay element(s)");
-                found.slice(0, 4).forEach(function (el, i) {
-                  var label = "overlay check " + probes + "." + (i + 1);
-                  note(label + ": " + describe(el));
-                  var root = el.shadowRoot || (g.__zbrowserShadows && g.__zbrowserShadows.get(el));
-                  if (!root) return note(label + " has no shadow root this world made");
-                  var frames = root.querySelectorAll("iframe");
-                  if (!frames.length) note(label + " holds " + root.childElementCount + " element(s), no frame");
-                  Array.prototype.slice.call(frames, 0, 2).forEach(function (frame, j) {
-                    var cs = getComputedStyle(frame);
-                    var src = String(frame.getAttribute("src") || "-").replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 40);
-                    note(label + " frame " + (j + 1) + ": " + src + " " + box(frame) + ", " + cs.display + ", " + cs.visibility
-                      + ", opacity " + cs.opacity + ", " + cs.position);
-                    note(label + " frame " + (j + 1) + " style: " + String(frame.getAttribute("style") || "-").replace(/\s+/g, " ").slice(0, 170));
-                  });
-                });
-              } catch (e) {
-                note("overlay check failed: " + (e && e.message));
-              }
-            }, 1500);
-          };
-          var onTouch = function (event) {
-            var target = event.target;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return check(target);
-            setTimeout(function () {
-              var active = document.activeElement;
-              if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) check(active);
-            }, 100);
-          };
-          if (overlays) {
-            ["focusin", "click", "touchend"].forEach(function (type) { window.addEventListener(type, onTouch, true); });
-            note("overlay check ready on " + location.host);
-          } else {
-            note("overlay check off: the extension lists no pages for websites");
-          }
-        } catch (e) {
-          note("overlay check couldn't start: " + (e && e.message));
-        }
-        var posted = {}, count = 0, framed = {}, framedCount = 0;
-        var knownFrame = function (source) {
-          var hit = false;
-          [document.documentElement, document.body].forEach(function (parent) {
-            if (!parent || hit) return;
-            Array.prototype.forEach.call(parent.children, function (el) {
-              var root = el.shadowRoot || (g.__zbrowserShadows && g.__zbrowserShadows.get(el));
-              if (!root || hit) return;
-              Array.prototype.forEach.call(root.querySelectorAll("iframe"), function (frame) {
-                if (frame.contentWindow === source) hit = true;
-              });
+          var vv = g.visualViewport;
+          if (overlays && vv && !g.__zbrowserKeyboardRelay) {
+            g.__zbrowserKeyboardRelay = true;
+            var settle = null, lastHeight = vv.height;
+            vv.addEventListener("resize", function () {
+              if (Math.abs(vv.height - lastHeight) < 40) return;
+              lastHeight = vv.height;
+              clearTimeout(settle);
+              settle = setTimeout(function () {
+                try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+              }, 300);
             });
-          });
-          return hit;
-        };
+          }
+        } catch (e) {}
+        var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
             var data = event.data;
-            // From the extension's own frames laid over the page: whether
-            // its script here can tell which frame sent it.
-            if (event.origin !== location.origin && /extension:/.test(String(event.origin))) {
-              var command = String(data && typeof data === "object" && (data.command || data.type) || typeof data).slice(0, 50);
-              if (framedCount < 8 && !framed[command]) {
-                framed[command] = true;
-                framedCount++;
-                note("frame message on " + location.host + ": " + command + "; sender is one of its frames: "
-                  + (knownFrame(event.source) ? "yes" : event.source ? "no" : "no sender"));
-              }
-              return;
-            }
             if (event.origin !== location.origin || !data || typeof data !== "object" || typeof data.type !== "string") return;
             if (count >= 6 || posted[data.type]) return;
             posted[data.type] = true;
@@ -2370,11 +2275,10 @@ enum ExtensionCompatLayer {
             + (isBackgroundPage ? ", message watch " + (api && api.runtime && api.runtime.onMessage
               && api.runtime.onMessage.addListener && api.runtime.onMessage.addListener.__zbrowser ? "on" : "off") : ""));
           // An extension page inside a website's frame (a password
-          // manager's list): what it hears from the page around it.
+          // manager's list).
           var inWebsite = false;
           try { inWebsite = isExtensionPage && g.parent && g.parent !== g; } catch (e) { inWebsite = true; }
           if (inWebsite && typeof g.addEventListener === "function") {
-            report("shown inside a website's page");
             // Extensions check that the page around their own frames is an
             // extension's: Bitwarden's list accepts only chrome-, moz- and
             // safari-web-extension: addresses, and quietly draws nothing for
@@ -2394,36 +2298,6 @@ enum ExtensionCompatLayer {
                 });
               }
             } catch (e) {}
-            // A moment later: what it drew, and whether a message from it
-            // reaches the page around it (the content script notes that).
-            setTimeout(function () {
-              try {
-                var body = document.body, html = document.documentElement;
-                var drawn = body ? body.getElementsByTagName("*").length : 0;
-                var r = body ? body.getBoundingClientRect() : { width: 0, height: 0 };
-                report("drew " + drawn + " element(s), body " + Math.round(r.width) + "x" + Math.round(r.height)
-                  + ", page " + html.scrollWidth + "x" + html.scrollHeight + ", window " + g.innerWidth + "x" + g.innerHeight
-                  + ", body opacity " + (body ? getComputedStyle(body).opacity : "-"));
-                g.parent.postMessage({ command: "zbrowserFrameProbe" }, "*");
-              } catch (e) {
-                report("couldn't check what it drew: " + (e && e.message));
-              }
-            }, 1500);
-            g.addEventListener("error", function (event) {
-              try { report("error inside the website's frame: " + String(event.message || event.error || "?").slice(0, 150)); } catch (e) {}
-            });
-            var heard = {}, heardCount = 0;
-            g.addEventListener("message", function (event) {
-              try {
-                var data = event.data;
-                var command = String(data && typeof data === "object" && (data.command || data.type) || typeof data).slice(0, 50);
-                if (heardCount >= 8 || heard[command]) return;
-                heard[command] = true;
-                heardCount++;
-                report("heard " + command + " from " + (event.source === g.parent ? "the page around it" : event.source ? "another window" : "no sender")
-                  + (/extension:/.test(String(event.origin)) ? " (extension origin)" : " (website origin)"));
-              } catch (e) {}
-            }, true);
           }
           // Says if the page later reads a runtime without the layer's
           // message watch, which would hide its messages from this log.
