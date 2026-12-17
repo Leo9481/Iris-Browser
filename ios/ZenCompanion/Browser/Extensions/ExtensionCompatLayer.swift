@@ -2375,6 +2375,24 @@ enum ExtensionCompatLayer {
           try { inWebsite = isExtensionPage && g.parent && g.parent !== g; } catch (e) { inWebsite = true; }
           if (inWebsite && typeof g.addEventListener === "function") {
             report("shown inside a website's page");
+            // A moment later: what it drew, and whether a message from it
+            // reaches the page around it (the content script notes that).
+            setTimeout(function () {
+              try {
+                var body = document.body, html = document.documentElement;
+                var drawn = body ? body.getElementsByTagName("*").length : 0;
+                var r = body ? body.getBoundingClientRect() : { width: 0, height: 0 };
+                report("drew " + drawn + " element(s), body " + Math.round(r.width) + "x" + Math.round(r.height)
+                  + ", page " + html.scrollWidth + "x" + html.scrollHeight + ", window " + g.innerWidth + "x" + g.innerHeight
+                  + ", body opacity " + (body ? getComputedStyle(body).opacity : "-"));
+                g.parent.postMessage({ command: "zbrowserFrameProbe" }, "*");
+              } catch (e) {
+                report("couldn't check what it drew: " + (e && e.message));
+              }
+            }, 1500);
+            g.addEventListener("error", function (event) {
+              try { report("error inside the website's frame: " + String(event.message || event.error || "?").slice(0, 150)); } catch (e) {}
+            });
             var heard = {}, heardCount = 0;
             g.addEventListener("message", function (event) {
               try {
