@@ -353,10 +353,36 @@ enum ExtensionCompatLayer {
         } catch (e) {
           note("overlay check couldn't start: " + (e && e.message));
         }
-        var posted = {}, count = 0;
+        var posted = {}, count = 0, framed = {}, framedCount = 0;
+        var knownFrame = function (source) {
+          var hit = false;
+          [document.documentElement, document.body].forEach(function (parent) {
+            if (!parent || hit) return;
+            Array.prototype.forEach.call(parent.children, function (el) {
+              var root = el.shadowRoot || (g.__zbrowserShadows && g.__zbrowserShadows.get(el));
+              if (!root || hit) return;
+              Array.prototype.forEach.call(root.querySelectorAll("iframe"), function (frame) {
+                if (frame.contentWindow === source) hit = true;
+              });
+            });
+          });
+          return hit;
+        };
         window.addEventListener("message", function (event) {
           try {
             var data = event.data;
+            // From the extension's own frames laid over the page: whether
+            // its script here can tell which frame sent it.
+            if (event.origin !== location.origin && /extension:/.test(String(event.origin))) {
+              var command = String(data && typeof data === "object" && (data.command || data.type) || typeof data).slice(0, 50);
+              if (framedCount < 8 && !framed[command]) {
+                framed[command] = true;
+                framedCount++;
+                note("frame message on " + location.host + ": " + command + "; sender is one of its frames: "
+                  + (knownFrame(event.source) ? "yes" : event.source ? "no" : "no sender"));
+              }
+              return;
+            }
             if (event.origin !== location.origin || !data || typeof data !== "object" || typeof data.type !== "string") return;
             if (count >= 6 || posted[data.type]) return;
             posted[data.type] = true;
@@ -2343,6 +2369,25 @@ enum ExtensionCompatLayer {
             + ", same API object: " + (g.browser === g.chrome ? "yes" : "no")
             + (isBackgroundPage ? ", message watch " + (api && api.runtime && api.runtime.onMessage
               && api.runtime.onMessage.addListener && api.runtime.onMessage.addListener.__zbrowser ? "on" : "off") : ""));
+          // An extension page inside a website's frame (a password
+          // manager's list): what it hears from the page around it.
+          var inWebsite = false;
+          try { inWebsite = isExtensionPage && g.parent && g.parent !== g; } catch (e) { inWebsite = true; }
+          if (inWebsite && typeof g.addEventListener === "function") {
+            report("shown inside a website's page");
+            var heard = {}, heardCount = 0;
+            g.addEventListener("message", function (event) {
+              try {
+                var data = event.data;
+                var command = String(data && typeof data === "object" && (data.command || data.type) || typeof data).slice(0, 50);
+                if (heardCount >= 8 || heard[command]) return;
+                heard[command] = true;
+                heardCount++;
+                report("heard " + command + " from " + (event.source === g.parent ? "the page around it" : event.source ? "another window" : "no sender")
+                  + (/extension:/.test(String(event.origin)) ? " (extension origin)" : " (website origin)"));
+              } catch (e) {}
+            }, true);
+          }
           // Says if the page later reads a runtime without the layer's
           // message watch, which would hide its messages from this log.
           if (typeof setTimeout === "function") {
