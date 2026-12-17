@@ -319,6 +319,65 @@ final class WebExtensionCompatTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("manifest.json"), encoding: .utf8), text)
     }
 
+    // MARK: - App Store apps
+
+    private func ipa(_ files: [(name: String, data: Data, deflate: Bool)]) throws -> URL {
+        let file = try newFolder().appendingPathComponent("app.ipa")
+        try zip(files).write(to: file)
+        return file
+    }
+
+    func testAnAppsSafariExtensionIsTakenOutOfItsIPA() throws {
+        let appex = "Payload/Some App.app/PlugIns/Some Extension.appex/"
+        let manifest = Data(#"{"manifest_version": 3, "name": "X", "version": "1"}"#.utf8)
+        let file = try ipa([
+            ("Payload/Some App.app/Some App", Data("program".utf8), false),
+            ("Payload/Some App.app/Info.plist", Data("<plist/>".utf8), false),
+            ("Payload/Some App.app/PlugIns/Widgets.appex/Widgets", Data("program".utf8), false),
+            (appex + "Some Extension", Data("program".utf8), false),
+            (appex + "Info.plist", Data("<plist/>".utf8), false),
+            (appex + "_CodeSignature/CodeResources", Data("signature".utf8), false),
+            (appex + "manifest.json", manifest, true),
+            (appex + "scripts/content.js", Data("void 0;".utf8), true),
+            (appex + "_locales/en/messages.json", Data("{}".utf8), false),
+        ])
+        let out = try newFolder().appendingPathComponent("package", isDirectory: true)
+        XCTAssertEqual(try AppStoreExtension.extract(fromIPA: file, to: out), "Some App")
+        func has(_ path: String) -> Bool { FileManager.default.fileExists(atPath: out.appendingPathComponent(path).path) }
+        XCTAssertEqual(try Data(contentsOf: out.appendingPathComponent("manifest.json")), manifest)
+        XCTAssertTrue(has("scripts/content.js"))
+        XCTAssertTrue(has("_locales/en/messages.json"))
+        XCTAssertFalse(has("Some Extension"), "the program stays out")
+        XCTAssertFalse(has("Info.plist"))
+        XCTAssertFalse(has("_CodeSignature"))
+        XCTAssertFalse(has("Widgets"))
+    }
+
+    func testAnAppWithoutASafariExtensionIsRefused() throws {
+        let file = try ipa([
+            ("Payload/Some App.app/Some App", Data("program".utf8), false),
+            ("Payload/Some App.app/PlugIns/Widgets.appex/Widgets", Data("program".utf8), false),
+            ("Payload/Some App.app/web/manifest.json", Data("{}".utf8), false),
+        ])
+        let out = try newFolder().appendingPathComponent("package", isDirectory: true)
+        XCTAssertThrowsError(try AppStoreExtension.extract(fromIPA: file, to: out)) { error in
+            XCTAssertEqual(error as? AppStoreExtension.Failure, .noSafariExtension)
+        }
+    }
+
+    func testTheShallowestManifestInAnAppIsItsExtension() {
+        let root = AppStoreExtension.extensionRoot(among: [
+            "Payload/A.app/PlugIns/B.appex/Resources/manifest.json",
+            "Payload/A.app/PlugIns/B.appex/Resources/vendor/lib/manifest.json",
+            "Payload/A.app/PlugIns/C.appex/manifest.json",
+        ])
+        XCTAssertEqual(root?.base, "Payload/A.app/PlugIns/C.appex")
+        let deeper = AppStoreExtension.extensionRoot(among: ["Payload/A.app/PlugIns/B.appex/Resources/manifest.json"])
+        XCTAssertEqual(deeper?.base, "Payload/A.app/PlugIns/B.appex/Resources")
+        XCTAssertEqual(deeper?.appex, "Payload/A.app/PlugIns/B.appex")
+        XCTAssertNil(AppStoreExtension.place(of: "Payload/A.app/web/manifest.json"))
+    }
+
     func testADamagedFileIsRefused() throws {
         var bytes = [UInt8](zip([("a.txt", Data("hello".utf8), false)]))
         bytes[30 + 5] ^= 0xFF

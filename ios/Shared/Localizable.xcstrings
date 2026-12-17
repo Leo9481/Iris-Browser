@@ -18654,52 +18654,6 @@
         }
       }
     },
-    "Extensions in the Chrome and Firefox format work here: a .zip, .xpi or .crx file, or a folder with a manifest.json. Extensions bought for Safari on the App Store can’t run in other browsers. An extension can read and change everything on the sites it may reach, so only install ones you trust.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier funktionieren Erweiterungen im Chrome- und Firefox-Format: eine .zip-, .xpi- oder .crx-Datei oder ein Ordner mit einer manifest.json. Im App Store für Safari gekaufte Erweiterungen laufen nicht in anderen Browsern. Eine Erweiterung kann alles auf den Websites lesen und ändern, auf die sie zugreifen darf. Installiere also nur solche, denen du vertraust."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aquí funcionan las extensiones en formato de Chrome y Firefox: un archivo .zip, .xpi o .crx, o una carpeta con un manifest.json. Las extensiones compradas para Safari en el App Store no funcionan en otros navegadores. Una extensión puede leer y cambiar todo en los sitios a los que puede acceder, así que instala solo las que sean de confianza."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les extensions au format Chrome et Firefox fonctionnent ici : un fichier .zip, .xpi ou .crx, ou un dossier contenant un manifest.json. Les extensions achetées pour Safari sur l’App Store ne fonctionnent pas dans d’autres navigateurs. Une extension peut lire et modifier tout ce qui se trouve sur les sites auxquels elle a accès : n’installez que celles en qui vous avez confiance."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qui funzionano le estensioni nel formato di Chrome e Firefox: un file .zip, .xpi o .crx, oppure una cartella con un manifest.json. Le estensioni acquistate per Safari sull’App Store non funzionano in altri browser. Un’estensione può leggere e modificare tutto sui siti a cui può accedere, quindi installa solo quelle di cui ti fidi."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aqui funcionam extensões no formato do Chrome e do Firefox: um arquivo .zip, .xpi ou .crx, ou uma pasta com um manifest.json. Extensões compradas para o Safari na App Store não funcionam em outros navegadores. Uma extensão pode ler e alterar tudo nos sites que ela pode acessar, então instale apenas as que você confia."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Здесь работают расширения в формате Chrome и Firefox: файл .zip, .xpi или .crx либо папка с файлом manifest.json. Расширения, купленные для Safari в App Store, не работают в других браузерах. Расширение может читать и изменять всё на доступных ему сайтах, поэтому устанавливайте только те, которым доверяете."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此处支持 Chrome 和 Firefox 格式的扩展：.zip、.xpi 或 .crx 文件，或包含 manifest.json 的文件夹。在 App Store 中为 Safari 购买的扩展无法在其他浏览器中运行。扩展可以读取和更改其可访问网站上的所有内容，因此请只安装你信任的扩展。"
-          }
-        }
-      }
-    },
     "Extensions: %@. They come back turned off: look at each one in Settings › Browser › Extensions before you turn it on.": {
       "localizations": {
         "de": {
@@ -51845,6 +51799,558 @@
           "stringUnit": {
             "state": "translated",
             "value": "保持开启"
+          }
+        }
+      }
+    },
+    "Safari extensions from App Store apps": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari-Erweiterungen aus App-Store-Apps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensiones de Safari de apps del App Store"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensions Safari des apps de l’App Store"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estensioni Safari dalle app dell’App Store"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensões do Safari de apps da App Store"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расширения Safari из приложений App Store"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 App Store 应用的 Safari 扩展"
+          }
+        }
+      }
+    },
+    "Extensions in the Chrome and Firefox format work here: a .zip, .xpi or .crx file, or a folder with a manifest.json. So do Safari extensions inside App Store apps (.ipa files). An extension can read and change everything on the sites it may reach, so only install ones you trust.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erweiterungen im Chrome- und Firefox-Format funktionieren hier: eine .zip-, .xpi- oder .crx-Datei oder ein Ordner mit einer manifest.json. Ebenso Safari-Erweiterungen in App-Store-Apps (.ipa-Dateien). Eine Erweiterung kann alles auf den Websites lesen und ändern, auf die sie zugreifen darf. Installiere nur Erweiterungen, denen du vertraust."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí funcionan las extensiones en formato Chrome y Firefox: un archivo .zip, .xpi o .crx, o una carpeta con un manifest.json. También las extensiones de Safari incluidas en apps del App Store (archivos .ipa). Una extensión puede leer y cambiar todo en los sitios a los que accede, así que instala solo las que sean de confianza."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les extensions au format Chrome et Firefox fonctionnent ici : un fichier .zip, .xpi ou .crx, ou un dossier avec un manifest.json. Tout comme les extensions Safari incluses dans les apps de l’App Store (fichiers .ipa). Une extension peut lire et modifier tout ce qui se trouve sur les sites auxquels elle accède : n’installez que celles en qui vous avez confiance."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui funzionano le estensioni in formato Chrome e Firefox: un file .zip, .xpi o .crx, o una cartella con un manifest.json. E anche le estensioni Safari contenute nelle app dell’App Store (file .ipa). Un’estensione può leggere e modificare tutto sui siti a cui può accedere, quindi installa solo quelle di cui ti fidi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensões no formato do Chrome e do Firefox funcionam aqui: um arquivo .zip, .xpi ou .crx, ou uma pasta com um manifest.json. Assim como extensões do Safari que vêm em apps da App Store (arquivos .ipa). Uma extensão pode ler e alterar tudo nos sites que acessa, então instale só as que forem de confiança."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь работают расширения в формате Chrome и Firefox: файл .zip, .xpi или .crx либо папка с manifest.json. А также расширения Safari внутри приложений App Store (файлы .ipa). Расширение может читать и менять всё на сайтах, к которым у него есть доступ, поэтому устанавливайте только те, которым доверяете."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里支持 Chrome 和 Firefox 格式的扩展：.zip、.xpi 或 .crx 文件，或包含 manifest.json 的文件夹。App Store 应用中自带的 Safari 扩展（.ipa 文件）也可以。扩展可以读取并更改它能访问的网站上的所有内容，因此只安装你信任的扩展。"
+          }
+        }
+      }
+    },
+    "Safari extensions that come inside App Store apps work here too. The extension is taken out of the app’s .ipa file; the app itself isn’t installed or run.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari-Erweiterungen, die in App-Store-Apps stecken, funktionieren hier auch. Die Erweiterung wird aus der .ipa-Datei der App geholt; die App selbst wird weder installiert noch ausgeführt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las extensiones de Safari que vienen dentro de apps del App Store también funcionan aquí. La extensión se saca del archivo .ipa de la app; la app en sí no se instala ni se ejecuta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les extensions Safari fournies dans les apps de l’App Store fonctionnent aussi ici. L’extension est extraite du fichier .ipa de l’app ; l’app elle-même n’est ni installée ni lancée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche le estensioni Safari contenute nelle app dell’App Store funzionano qui. L’estensione viene estratta dal file .ipa dell’app; l’app in sé non viene installata né avviata."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensões do Safari que vêm dentro de apps da App Store também funcionam aqui. A extensão é tirada do arquivo .ipa do app; o app em si não é instalado nem executado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расширения Safari, встроенные в приложения App Store, тоже работают здесь. Расширение извлекается из файла .ipa приложения; само приложение не устанавливается и не запускается."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store 应用中自带的 Safari 扩展也能在这里使用。扩展会从应用的 .ipa 文件中取出；应用本身不会被安装或运行。"
+          }
+        }
+      }
+    },
+    "Get the .ipa": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die .ipa besorgen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conseguir el .ipa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtenir le .ipa"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ottenere il file .ipa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obter o .ipa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить .ipa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 .ipa"
+          }
+        }
+      }
+    },
+    "On a computer, install ipatool (github.com/majd/ipatool) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installiere auf einem Computer ipatool (github.com/majd/ipatool) und melde dich mit einer Apple-ID an: besser eine zweite als deine Haupt-ID. Dann such die App und lade sie herunter:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En un ordenador, instala ipatool (github.com/majd/ipatool) e inicia sesión con un Apple ID: mejor uno secundario que tu cuenta principal. Luego busca la app y descárgala:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur un ordinateur, installez ipatool (github.com/majd/ipatool) et connectez-vous avec un identifiant Apple : un compte secondaire plutôt que votre compte principal. Puis cherchez l’app et téléchargez-la :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su un computer, installa ipatool (github.com/majd/ipatool) e accedi con un ID Apple: meglio uno secondario che il tuo account principale. Poi cerca l’app e scaricala:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um computador, instale o ipatool (github.com/majd/ipatool) e entre com uma Conta Apple: melhor uma secundária do que a sua conta principal. Depois procure o app e baixe-o:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На компьютере установите ipatool (github.com/majd/ipatool) и войдите с Apple ID: лучше запасным, а не основным. Затем найдите приложение и скачайте его:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑上安装 ipatool（github.com/majd/ipatool），并用一个 Apple 账户登录：最好用备用账户，而不是你的主账户。然后搜索并下载应用："
+          }
+        }
+      }
+    },
+    "Free apps are added to the account as they download; paid ones must be bought with that account first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostenlose Apps werden beim Herunterladen zum Account hinzugefügt; kostenpflichtige müssen erst mit diesem Account gekauft werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las apps gratuitas se añaden a la cuenta al descargarlas; las de pago hay que comprarlas antes con esa cuenta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les apps gratuites sont ajoutées au compte en les téléchargeant ; les apps payantes doivent d’abord être achetées avec ce compte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le app gratuite vengono aggiunte all’account mentre si scaricano; quelle a pagamento vanno prima acquistate con quell’account."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps gratuitos são adicionados à conta ao baixar; os pagos precisam ser comprados antes com essa conta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бесплатные приложения добавляются к аккаунту при скачивании; платные сначала нужно купить с этого аккаунта."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免费应用会在下载时添加到该账户；付费应用需要先用该账户购买。"
+          }
+        }
+      }
+    },
+    "Install it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalarla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’installer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installarla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装"
+          }
+        }
+      }
+    },
+    "Copy the .ipa to this iPhone, in Files for example. Then, in Extensions, tap Add from Files and pick it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiere die .ipa auf dieses iPhone, zum Beispiel in die Dateien-App. Tippe dann in Erweiterungen auf „Aus Dateien hinzufügen“ und wähle sie aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia el .ipa a este iPhone, por ejemplo en Archivos. Luego, en Extensiones, toca «Añadir desde Archivos» y elígelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiez le .ipa sur cet iPhone, dans Fichiers par exemple. Puis, dans Extensions, touchez « Ajouter depuis Fichiers » et choisissez-le."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia il file .ipa su questo iPhone, per esempio in File. Poi, in Estensioni, tocca «Aggiungi da File» e sceglilo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie o .ipa para este iPhone, no app Arquivos, por exemplo. Depois, em Extensões, toque em “Adicionar do Arquivos” e escolha-o."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопируйте .ipa на этот iPhone, например в «Файлы». Затем в разделе «Расширения» нажмите «Добавить из «Файлов»» и выберите его."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 .ipa 拷贝到这台 iPhone 上，比如放进“文件”。然后在“扩展”中轻点“从‘文件’添加”并选择它。"
+          }
+        }
+      }
+    },
+    "Good to know": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gut zu wissen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conviene saber"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bon à savoir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da sapere"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bom saber"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Полезно знать"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "须知"
+          }
+        }
+      }
+    },
+    "Extensions that need their own app, to check a subscription, sign in or sync settings, may not fully work, as the app doesn’t run here. Use only extensions you got yourself, and don’t share the files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erweiterungen, die ihre eigene App brauchen, um ein Abo zu prüfen, dich anzumelden oder Einstellungen abzugleichen, funktionieren eventuell nicht ganz, da die App hier nicht läuft. Nutze nur Erweiterungen, die du selbst bezogen hast, und gib die Dateien nicht weiter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las extensiones que necesitan su propia app para comprobar una suscripción, iniciar sesión o sincronizar ajustes puede que no funcionen del todo, porque la app no se ejecuta aquí. Usa solo extensiones que hayas conseguido tú y no compartas los archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les extensions qui ont besoin de leur app pour vérifier un abonnement, se connecter ou synchroniser des réglages risquent de ne pas fonctionner entièrement, car l’app ne tourne pas ici. N’utilisez que des extensions obtenues par vous-même et ne partagez pas les fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le estensioni che hanno bisogno della loro app per verificare un abbonamento, accedere o sincronizzare le impostazioni potrebbero non funzionare del tutto, perché qui l’app non viene eseguita. Usa solo estensioni che hai ottenuto tu e non condividere i file."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensões que precisam do próprio app para verificar uma assinatura, entrar na conta ou sincronizar ajustes podem não funcionar totalmente, pois o app não roda aqui. Use só extensões que você mesmo obteve e não compartilhe os arquivos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расширения, которым для проверки подписки, входа или синхронизации настроек нужно собственное приложение, могут работать не полностью: приложение здесь не запускается. Используйте только расширения, полученные вами, и не делитесь файлами."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要配套应用来验证订阅、登录或同步设置的扩展可能无法完全正常工作，因为应用不会在这里运行。只使用你自己获取的扩展，并且不要分享这些文件。"
+          }
+        }
+      }
+    },
+    "That app has no Safari extension inside.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese App enthält keine Safari-Erweiterung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa app no contiene ninguna extensión de Safari."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette app ne contient aucune extension Safari."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quest’app non contiene un’estensione Safari."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse app não contém nenhuma extensão do Safari."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом приложении нет расширения Safari."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该应用中没有 Safari 扩展。"
+          }
+        }
+      }
+    },
+    "%@ (App Store app)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (App-Store-App)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (app del App Store)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (app de l’App Store)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (app dell’App Store)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (app da App Store)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (приложение App Store)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（App Store 应用）"
           }
         }
       }

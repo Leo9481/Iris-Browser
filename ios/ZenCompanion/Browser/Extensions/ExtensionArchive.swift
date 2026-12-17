@@ -51,12 +51,26 @@ enum ExtensionArchive {
         }
     }
 
-    /// The entries listed in the archive's central directory.
-    static func entries(in bytes: [UInt8]) throws -> [Entry] {
+    /// The entries listed in the archive's central directory; with [keep],
+    /// only those whose name it accepts (the rest aren't checked at all,
+    /// as in an app's archive, where only its extension is read).
+    static func entries<Bytes: RandomAccessCollection>(
+        in bytes: Bytes, keeping keep: ((String) -> Bool)? = nil
+    ) throws -> [Entry] where Bytes.Element == UInt8, Bytes.Index == Int {
         guard let end = endRecord(in: bytes) else { throw Failure.unreadable }
-        let count = Int(read16(bytes, end + 10))
+        var count = Int(read16(bytes, end + 10))
         var offset = Int(read32(bytes, end + 16))
-        guard count <= maxEntries else { throw Failure.tooLarge }
+        // ZIP64, as large archives (an app's) are: the real count and
+        // offset are in a record of their own, found through a locator.
+        if count == 0xFFFF || offset == 0xFFFF_FFFF {
+            let locator = end - 20
+            guard locator >= 0, read32(bytes, locator) == 0x0706_4B50 else { throw Failure.unreadable }
+            let record = Int(clamping: read64(bytes, locator + 8))
+            guard record >= 0, record + 56 <= bytes.count, read32(bytes, record) == 0x0606_4B50 else { throw Failure.unreadable }
+            count = Int(clamping: read64(bytes, record + 32))
+            offset = Int(clamping: read64(bytes, record + 48))
+        }
+        guard keep != nil || count <= maxEntries else { throw Failure.tooLarge }
         var entries: [Entry] = []
         var total = 0
         for _ in 0..<count {
@@ -70,17 +84,21 @@ enum ExtensionArchive {
             let extraLength = Int(read16(bytes, offset + 30))
             let commentLength = Int(read16(bytes, offset + 32))
             let local = read32(bytes, offset + 42)
-            // Encrypted, or ZIP64 (sizes too big for these fields).
-            guard flags & 1 == 0, compressed != .max, size != .max, local != .max,
-                  offset + 46 + nameLength <= bytes.count
-            else { throw Failure.unreadable }
-            let rawName = String(decoding: bytes[(offset + 46)..<(offset + 46 + nameLength)], as: UTF8.self)
+            guard offset + 46 + nameLength <= bytes.count else { throw Failure.unreadable }
+            let rawName = String(decoding: bytes[(bytes.startIndex + offset + 46)..<(bytes.startIndex + offset + 46 + nameLength)], as: UTF8.self)
             let name = rawName.replacingOccurrences(of: "\\", with: "/")
+            if let keep, !keep(name) {
+                offset += 46 + nameLength + extraLength + commentLength
+                continue
+            }
+            // Encrypted, or ZIP64 (sizes too big for these fields).
+            guard flags & 1 == 0, compressed != .max, size != .max, local != .max else { throw Failure.unreadable }
             let isFolder = name.hasSuffix("/")
             guard let path = safePath(name) else { throw Failure.unsafeName }
             total += Int(size)
             guard Int(size) <= maxEntryBytes, total <= maxUnpackedBytes else { throw Failure.tooLarge }
             if !path.isEmpty {
+                guard entries.count < maxEntries else { throw Failure.tooLarge }
                 entries.append(Entry(
                     path: path, isFolder: isFolder, method: method,
                     compressedSize: Int(compressed), size: Int(size), localOffset: Int(local), crc: crc
@@ -100,18 +118,22 @@ enum ExtensionArchive {
     }
 
     /// A file's contents, checked against the CRC-32 the archive lists.
-    private static func contents(of entry: Entry, in bytes: [UInt8]) throws -> Data {
+    static func contents<Bytes: RandomAccessCollection>(
+        of entry: Entry, in bytes: Bytes
+    ) throws -> Data where Bytes.Element == UInt8, Bytes.Index == Int {
         let data = try rawContents(of: entry, in: bytes)
         guard crc32(data) == entry.crc else { throw Failure.unreadable }
         return data
     }
 
-    private static func rawContents(of entry: Entry, in bytes: [UInt8]) throws -> Data {
+    private static func rawContents<Bytes: RandomAccessCollection>(
+        of entry: Entry, in bytes: Bytes
+    ) throws -> Data where Bytes.Element == UInt8, Bytes.Index == Int {
         let local = entry.localOffset
         guard local + 30 <= bytes.count, read32(bytes, local) == 0x0403_4B50 else { throw Failure.unreadable }
         let start = local + 30 + Int(read16(bytes, local + 26)) + Int(read16(bytes, local + 28))
         guard start + entry.compressedSize <= bytes.count else { throw Failure.unreadable }
-        let source = bytes[start..<(start + entry.compressedSize)]
+        let source = [UInt8](bytes[(bytes.startIndex + start)..<(bytes.startIndex + start + entry.compressedSize)])
         switch entry.method {
         case 0:
             guard entry.compressedSize == entry.size else { throw Failure.unreadable }
@@ -148,7 +170,9 @@ enum ExtensionArchive {
     }
 
     /// Where the end-of-central-directory record starts.
-    private static func endRecord(in bytes: [UInt8]) -> Int? {
+    private static func endRecord<Bytes: RandomAccessCollection>(
+        in bytes: Bytes
+    ) -> Int? where Bytes.Element == UInt8, Bytes.Index == Int {
         guard bytes.count >= 22 else { return nil }
         let lowest = max(0, bytes.count - 22 - 0xFFFF)
         var index = bytes.count - 22
@@ -159,11 +183,25 @@ enum ExtensionArchive {
         return nil
     }
 
-    private static func read16(_ bytes: [UInt8], _ at: Int) -> UInt16 {
-        UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8
+    // Offsets count from the start of [bytes], whatever its indices.
+    private static func read16<Bytes: RandomAccessCollection>(
+        _ bytes: Bytes, _ at: Int
+    ) -> UInt16 where Bytes.Element == UInt8, Bytes.Index == Int {
+        let base = bytes.startIndex + at
+        return UInt16(bytes[base]) | UInt16(bytes[base + 1]) << 8
     }
 
-    private static func read32(_ bytes: [UInt8], _ at: Int) -> UInt32 {
-        UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24
+    private static func read32<Bytes: RandomAccessCollection>(
+        _ bytes: Bytes, _ at: Int
+    ) -> UInt32 where Bytes.Element == UInt8, Bytes.Index == Int {
+        let base = bytes.startIndex + at
+        return UInt32(bytes[base]) | UInt32(bytes[base + 1]) << 8
+            | UInt32(bytes[base + 2]) << 16 | UInt32(bytes[base + 3]) << 24
+    }
+
+    private static func read64<Bytes: RandomAccessCollection>(
+        _ bytes: Bytes, _ at: Int
+    ) -> UInt64 where Bytes.Element == UInt8, Bytes.Index == Int {
+        UInt64(read32(bytes, at)) | UInt64(read32(bytes, at + 4)) << 32
     }
 }
