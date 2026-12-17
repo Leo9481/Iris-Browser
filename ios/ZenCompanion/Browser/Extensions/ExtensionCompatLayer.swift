@@ -201,6 +201,19 @@ enum ExtensionCompatLayer {
       if (typeof g.cancelIdleCallback !== "function") {
         g.cancelIdleCallback = function (id) { clearTimeout(id); };
       }
+      // Closed shadow roots this world makes, kept (not opened) so the
+      // overlay check below can look inside an extension's own elements.
+      try {
+        if (!g.__zbrowserShadows && typeof Element !== "undefined" && Element.prototype.attachShadow) {
+          g.__zbrowserShadows = new WeakMap();
+          var attach = Element.prototype.attachShadow;
+          Element.prototype.attachShadow = function () {
+            var root = attach.apply(this, arguments);
+            try { g.__zbrowserShadows.set(this, root); } catch (e) {}
+            return root;
+          };
+        }
+      } catch (e) {}
       // Notes in the extension's log the first few kinds of message a
       // page and its content scripts post to each other, which shows
       // whether a website's link to the extension gets an answer.
@@ -304,7 +317,19 @@ enum ExtensionCompatLayer {
                   + (vv ? ", visible " + round(vv.width) + "x" + round(vv.height) + " from " + round(vv.offsetTop) : "")
                   + ", scrolled " + round(scrollY) + "; " + found.length + " overlay element(s)");
                 found.slice(0, 4).forEach(function (el, i) {
-                  note("overlay check " + probes + "." + (i + 1) + ": " + describe(el));
+                  var label = "overlay check " + probes + "." + (i + 1);
+                  note(label + ": " + describe(el));
+                  var root = el.shadowRoot || (g.__zbrowserShadows && g.__zbrowserShadows.get(el));
+                  if (!root) return note(label + " has no shadow root this world made");
+                  var frames = root.querySelectorAll("iframe");
+                  if (!frames.length) note(label + " holds " + root.childElementCount + " element(s), no frame");
+                  Array.prototype.slice.call(frames, 0, 2).forEach(function (frame, j) {
+                    var cs = getComputedStyle(frame);
+                    var src = String(frame.getAttribute("src") || "-").replace(/^[a-z-]+:\/\/[^\/]+/, "").slice(0, 40);
+                    note(label + " frame " + (j + 1) + ": " + src + " " + box(frame) + ", " + cs.display + ", " + cs.visibility
+                      + ", opacity " + cs.opacity + ", " + cs.position);
+                    note(label + " frame " + (j + 1) + " style: " + String(frame.getAttribute("style") || "-").replace(/\s+/g, " ").slice(0, 170));
+                  });
                 });
               } catch (e) {
                 note("overlay check failed: " + (e && e.message));
