@@ -1169,11 +1169,14 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         let id = contexts.first(where: { $0.value === extensionContext })?.key
         guard applicationIdentifier == ExtensionCompatLayer.logApplication else {
             // An app of its own, like a password manager's desktop app: none
-            // answers here. Said at once, some extensions ask again at once,
-            // thousands of times a second; said after a while, they wait.
-            if let id { noteNativeCall(to: applicationIdentifier, kind: "message", from: id) }
+            // answers here. Some extensions wait for the "no" before going
+            // on (Bitwarden, to show its vault), so the first ones come at
+            // once; but they also ask again at once, thousands of times a
+            // second, so asking again and again gets its "no" later and later.
+            let delay = id.map { noteNativeCall(to: applicationIdentifier, kind: "message", from: $0) } ?? 0
+            guard delay > 0 else { return refuse() }
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(Self.nativeRefusalDelay))
+                try? await Task.sleep(for: .seconds(delay))
                 refuse()
             }
             return
@@ -1356,7 +1359,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
         if let id = id(of: extensionContext) {
-            noteNativeCall(to: port.applicationIdentifier, kind: "connection", from: id)
+            _ = noteNativeCall(to: port.applicationIdentifier, kind: "connection", from: id)
         }
         port.messageHandler = { _, _ in }
         quietPorts.append(port)
@@ -1374,26 +1377,43 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
 
     // MARK: - Apps that aren't here
 
-    /// How long a message to an app that isn't here waits for its "no".
-    static let nativeRefusalDelay: TimeInterval = 30
     private var quietPorts: [WKWebExtension.MessagePort] = []
-    /// Calls to other apps in the current minute, to note in the log once a
-    /// minute: which app, and how often.
+    /// Calls to other apps since the last note in the log: which app, how
+    /// often. The log says so on the first call, then once a minute.
     private var nativeCalls: [UUID: (since: Date, count: Int, apps: Set<String>)] = [:]
+    /// When each extension's recent calls came, for how long the next "no" waits.
+    private var recentNativeCalls: [UUID: [Date]] = [:]
 
-    private func noteNativeCall(to app: String?, kind: String, from id: UUID) {
+    /// How long the "no" to a call waits: none for the first few in 10 s,
+    /// then longer with each, up to 3 s.
+    nonisolated static func nativeRefusalDelay(afterRecentCalls count: Int) -> TimeInterval {
+        count <= 3 ? 0 : min(3, 0.25 * Double(count - 3))
+    }
+
+    /// Notes a call to another app and says how long its "no" should wait.
+    private func noteNativeCall(to app: String?, kind: String, from id: UUID) -> TimeInterval {
         let now = Date()
-        var entry = nativeCalls[id] ?? (now, 0, [])
+        let recent = (recentNativeCalls[id] ?? []).filter { now.timeIntervalSince($0) < 10 } + [now]
+        recentNativeCalls[id] = Array(recent.suffix(50))
+        let delay = Self.nativeRefusalDelay(afterRecentCalls: recent.count)
+
+        let name = app ?? "no app named"
+        let quoted = { (apps: Set<String>) in apps.sorted().map { "\"\($0.prefix(60))\"" }.joined(separator: ", ") }
+        guard var entry = nativeCalls[id] else {
+            noteVisit("asked for an app that isn\u{2019}t here (\(quoted([name]))) by \(kind); "
+                + "it\u{2019}s told no, later and later if it keeps asking", for: id)
+            nativeCalls[id] = (now, 0, [])
+            return delay
+        }
         entry.count += 1
-        entry.apps.insert(app ?? "no app named")
-        if entry.count == 1 || now.timeIntervalSince(entry.since) >= 60 {
-            let apps = entry.apps.sorted().map { "\"\($0.prefix(60))\"" }.joined(separator: ", ")
-            noteVisit("asked for an app that isn\u{2019}t here (\(apps)), latest by \(kind): "
-                + "\(entry.count) time\(entry.count == 1 ? "" : "s") in \(max(1, Int(now.timeIntervalSince(entry.since)))) s; "
-                + "each \"no\" waits \(Int(Self.nativeRefusalDelay)) s", for: id)
+        entry.apps.insert(name)
+        if now.timeIntervalSince(entry.since) >= 60 {
+            noteVisit("asked for an app that isn\u{2019}t here (\(quoted(entry.apps))) "
+                + "\(entry.count) time\(entry.count == 1 ? "" : "s") in \(Int(now.timeIntervalSince(entry.since))) s", for: id)
             entry = (now, 0, [])
         }
         nativeCalls[id] = entry
+        return delay
     }
 
     // MARK: - Stuck backgrounds

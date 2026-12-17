@@ -388,6 +388,14 @@ final class WebExtensionCompatTests: XCTestCase {
     // MARK: - The script
 
     @available(iOS 18.4, *)
+    func testAnAppThatIsntHereSaysNoAtOnceThenLaterAndLater() {
+        for count in 1...3 { XCTAssertEqual(WebExtensionHost.nativeRefusalDelay(afterRecentCalls: count), 0) }
+        XCTAssertEqual(WebExtensionHost.nativeRefusalDelay(afterRecentCalls: 4), 0.25)
+        XCTAssertEqual(WebExtensionHost.nativeRefusalDelay(afterRecentCalls: 8), 1.25)
+        XCTAssertEqual(WebExtensionHost.nativeRefusalDelay(afterRecentCalls: 50), 3, "never more than 3 s")
+    }
+
+    @available(iOS 18.4, *)
     func testABackgroundBusyForMostOfAMinuteIsFlagged() {
         let calm = Array(repeating: (busy: 800.0, lines: 2), count: 6)
         XCTAssertFalse(WebExtensionHost.isBusy(calm))
