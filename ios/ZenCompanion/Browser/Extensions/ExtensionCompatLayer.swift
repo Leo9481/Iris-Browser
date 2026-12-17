@@ -260,6 +260,57 @@ enum ExtensionCompatLayer {
             note("content scripts ran on " + location.host + "; page-world script: " + (mark || "didn't run"));
           }
         } catch (e) {}
+        // An extension that lays its own frames over a page (a password
+        // manager's list under a login field): what it put there, a moment
+        // after a field is tapped, for a list that never shows.
+        try {
+          var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
+            var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
+            return list.some(function (name) { return /\.html$/.test(String(name)); });
+          });
+          var probes = 0;
+          var round = function (n) { return Math.round(n); };
+          var box = function (el) {
+            var r = el.getBoundingClientRect();
+            return round(r.left) + "," + round(r.top) + " " + round(r.width) + "x" + round(r.height);
+          };
+          var describe = function (el) {
+            var cs = getComputedStyle(el), open = "?";
+            try { open = el.matches(":popover-open") ? "yes" : "no"; } catch (e) {}
+            return "<" + el.tagName.toLowerCase().slice(0, 40) + "> at " + box(el)
+              + ", display " + cs.display + ", visibility " + cs.visibility + ", opacity " + cs.opacity
+              + ", position " + cs.position + ", z " + cs.zIndex
+              + (el.hasAttribute("popover") ? ", popover open " + open : "")
+              + (el.shadowRoot ? ", open shadow" : "")
+              + ", style \"" + String(el.getAttribute("style") || "").replace(/\s+/g, " ").slice(0, 140) + "\"";
+          };
+          if (overlays) document.addEventListener("focusin", function (event) {
+            var field = event.target;
+            if (probes >= 3 || !field || field.tagName !== "INPUT") return;
+            probes++;
+            setTimeout(function () {
+              try {
+                var found = [];
+                [document.documentElement, document.body].forEach(function (parent) {
+                  if (!parent) return;
+                  Array.prototype.forEach.call(parent.children, function (el) {
+                    var z = parseInt(getComputedStyle(el).zIndex, 10);
+                    if ((el.tagName.indexOf("-") > 0 || z >= 2147483000 || el.tagName === "IFRAME" && /extension:/.test(el.src))
+                        && found.indexOf(el) < 0) found.push(el);
+                  });
+                });
+                var vv = g.visualViewport;
+                note("overlay check on " + location.host + " after tapping a field (" + (field.type || "text") + " at " + box(field)
+                  + (document.activeElement === field ? ", still focused" : ", no longer focused") + "); window "
+                  + innerWidth + "x" + innerHeight + ", scrolled " + round(scrollY)
+                  + (vv ? ", visible area " + round(vv.width) + "x" + round(vv.height) + " from " + round(vv.offsetTop) + ", zoom " + vv.scale.toFixed(2) : "")
+                  + "; " + (found.length ? found.length + " overlay element(s): " + found.slice(0, 4).map(describe).join(" | ") : "no overlay elements on the page"));
+              } catch (e) {
+                note("overlay check failed: " + (e && e.message));
+              }
+            }, 1500);
+          }, true);
+        } catch (e) {}
         var posted = {}, count = 0;
         window.addEventListener("message", function (event) {
           try {
