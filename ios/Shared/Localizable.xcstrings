@@ -54501,98 +54501,6 @@
         }
       }
     },
-    "On a computer, install ipatool (github.com/majd/ipatool) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installiere auf einem Computer ipatool (github.com/majd/ipatool) und melde dich mit einer Apple-ID an: besser eine zweite als deine Haupt-ID. Dann such die App und lade sie herunter:"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En un ordenador, instala ipatool (github.com/majd/ipatool) e inicia sesión con un Apple ID: mejor uno secundario que tu cuenta principal. Luego busca la app y descárgala:"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sur un ordinateur, installez ipatool (github.com/majd/ipatool) et connectez-vous avec un identifiant Apple : un compte secondaire plutôt que votre compte principal. Puis cherchez l’app et téléchargez-la :"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Su un computer, installa ipatool (github.com/majd/ipatool) e accedi con un ID Apple: meglio uno secondario che il tuo account principale. Poi cerca l’app e scaricala:"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em um computador, instale o ipatool (github.com/majd/ipatool) e entre com uma Conta Apple: melhor uma secundária do que a sua conta principal. Depois procure o app e baixe-o:"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "На компьютере установите ipatool (github.com/majd/ipatool) и войдите с Apple ID: лучше запасным, а не основным. Затем найдите приложение и скачайте его:"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在电脑上安装 ipatool（github.com/majd/ipatool），并用一个 Apple 账户登录：最好用备用账户，而不是你的主账户。然后搜索并下载应用："
-          }
-        }
-      }
-    },
-    "Free apps are added to the account as they download; paid ones must be bought with that account first.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kostenlose Apps werden beim Herunterladen zum Account hinzugefügt; kostenpflichtige müssen erst mit diesem Account gekauft werden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las apps gratuitas se añaden a la cuenta al descargarlas; las de pago hay que comprarlas antes con esa cuenta."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les apps gratuites sont ajoutées au compte en les téléchargeant ; les apps payantes doivent d’abord être achetées avec ce compte."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le app gratuite vengono aggiunte all’account mentre si scaricano; quelle a pagamento vanno prima acquistate con quell’account."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apps gratuitos são adicionados à conta ao baixar; os pagos precisam ser comprados antes com essa conta."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Бесплатные приложения добавляются к аккаунту при скачивании; платные сначала нужно купить с этого аккаунта."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "免费应用会在下载时添加到该账户；付费应用需要先用该账户购买。"
-          }
-        }
-      }
-    },
     "Install it": {
       "localizations": {
         "de": {
@@ -54917,6 +54825,144 @@
           "stringUnit": {
             "state": "translated",
             "value": "ipa, ipatool, app store, safari, 安装, 扩展, 下载"
+          }
+        }
+      }
+    },
+    "On a computer, download ipatool version 2.7.0 from github.com/majd/ipatool/releases (newer versions can’t find the account’s country for now) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lade auf einem Computer ipatool Version 2.7.0 von github.com/majd/ipatool/releases herunter (neuere Versionen finden das Land des Accounts derzeit nicht) und melde dich mit einer Apple-ID an: eine zweite ist besser als dein Hauptaccount. Dann such die App und lade sie herunter:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En un ordenador, descarga ipatool versión 2.7.0 desde github.com/majd/ipatool/releases (las versiones más nuevas no encuentran el país de la cuenta por ahora) e inicia sesión con un Apple ID: mejor uno secundario que tu cuenta principal. Luego busca la app y descárgala:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur un ordinateur, téléchargez ipatool version 2.7.0 depuis github.com/majd/ipatool/releases (les versions plus récentes ne trouvent pas le pays du compte pour l’instant) et connectez-vous avec un identifiant Apple : un compte secondaire vaut mieux que votre compte principal. Puis cherchez l’app et téléchargez-la :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su un computer, scarica ipatool versione 2.7.0 da github.com/majd/ipatool/releases (le versioni più recenti per ora non trovano il paese dell’account) e accedi con un ID Apple: meglio uno secondario che il tuo account principale. Poi cerca l’app e scaricala:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um computador, baixe o ipatool versão 2.7.0 em github.com/majd/ipatool/releases (as versões mais novas não encontram o país da conta por enquanto) e entre com um Apple ID: uma conta secundária é melhor que a principal. Depois, procure o app e baixe:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На компьютере скачайте ipatool версии 2.7.0 с github.com/majd/ipatool/releases (более новые версии пока не могут определить страну аккаунта) и войдите с Apple ID: лучше запасным, чем основным. Затем найдите приложение и скачайте его:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑上从 github.com/majd/ipatool/releases 下载 ipatool 2.7.0 版（较新的版本目前无法识别账户所在国家），并用 Apple ID 登录：最好用备用账户而不是主账户。然后搜索并下载该 App："
+          }
+        }
+      }
+    },
+    "On Windows, type .\\ipatool.exe instead of ipatool. The search lists each app’s bundleID: put it after --bundle-identifier.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter Windows tippe .\\ipatool.exe statt ipatool. Die Suche zeigt die bundleID jeder App: Setz sie hinter --bundle-identifier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Windows, escribe .\\ipatool.exe en lugar de ipatool. La búsqueda muestra el bundleID de cada app: ponlo después de --bundle-identifier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous Windows, tapez .\\ipatool.exe au lieu de ipatool. La recherche affiche le bundleID de chaque app : mettez-le après --bundle-identifier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su Windows, scrivi .\\ipatool.exe invece di ipatool. La ricerca mostra il bundleID di ogni app: mettilo dopo --bundle-identifier."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Windows, digite .\\ipatool.exe em vez de ipatool. A busca mostra o bundleID de cada app: coloque-o depois de --bundle-identifier."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Windows вводите .\\ipatool.exe вместо ipatool. Поиск показывает bundleID каждого приложения: укажите его после --bundle-identifier."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Windows 上，请输入 .\\ipatool.exe 而不是 ipatool。搜索结果会列出每个 App 的 bundleID：把它填在 --bundle-identifier 后面。"
+          }
+        }
+      }
+    },
+    "Paid apps must be bought with that account first. If getting a free one fails (a billing problem, or a long error), get it once with that Apple ID in the App Store of a Mac, iPhone or iPad the app is made for, then download again without --purchase.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostenpflichtige Apps müssen erst mit diesem Account gekauft werden. Klappt es bei einer kostenlosen nicht (ein Zahlungsproblem oder ein langer Fehler), hol sie einmal mit dieser Apple-ID im App Store eines Mac, iPhone oder iPad, für das die App gemacht ist, und lade sie dann ohne --purchase erneut herunter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las apps de pago hay que comprarlas antes con esa cuenta. Si obtener una gratuita falla (un problema de facturación o un error largo), consíguela una vez con ese Apple ID en el App Store de un Mac, iPhone o iPad para el que esté hecha la app, y luego descárgala de nuevo sin --purchase."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les apps payantes doivent d’abord être achetées avec ce compte. Si l’obtention d’une app gratuite échoue (un problème de facturation, ou une longue erreur), obtenez-la une fois avec cet identifiant Apple dans l’App Store d’un Mac, iPhone ou iPad pour lequel l’app est faite, puis téléchargez-la à nouveau sans --purchase."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le app a pagamento vanno prima acquistate con quell’account. Se ottenerne una gratuita non riesce (un problema di fatturazione o un errore lungo), ottienila una volta con quell’ID Apple nell’App Store di un Mac, iPhone o iPad per cui l’app è fatta, poi scaricala di nuovo senza --purchase."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps pagos precisam ser comprados antes com essa conta. Se obter um gratuito falhar (um problema de cobrança ou um erro longo), obtenha-o uma vez com esse Apple ID na App Store de um Mac, iPhone ou iPad para o qual o app foi feito e depois baixe de novo sem --purchase."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Платные приложения сначала нужно купить с этим аккаунтом. Если получить бесплатное не удаётся (проблема с оплатой или длинная ошибка), получите его один раз с этим Apple ID в App Store на Mac, iPhone или iPad, для которого сделано приложение, а затем скачайте снова без --purchase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "付费 App 需要先用该账户购买。如果获取免费 App 失败（付款问题或一长串错误），请先用该 Apple ID 在支持该 App 的 Mac、iPhone 或 iPad 的 App Store 中获取一次，然后去掉 --purchase 重新下载。"
           }
         }
       }
