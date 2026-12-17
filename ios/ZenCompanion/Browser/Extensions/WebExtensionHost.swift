@@ -916,6 +916,25 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             }
             return try await draft(package: folder, isFolder: true, sourceURL: nil, sourceName: url.lastPathComponent, storeID: nil)
         }
+        // An App Store app: only its Safari extension is taken out.
+        if url.pathExtension.lowercased() == "ipa" {
+            let staging = try Self.newStagingFolder()
+            let folder = staging.appendingPathComponent("package", isDirectory: true)
+            let appName: String
+            do {
+                appName = try await Task.detached(priority: .userInitiated) {
+                    try AppStoreExtension.extract(fromIPA: url, to: folder)
+                }.value
+                guard !Self.hasLinks(in: folder) else { throw ExtensionArchive.Failure.unsafeName }
+            } catch {
+                Self.discard(folder)
+                throw error
+            }
+            return try await draft(
+                package: folder, isFolder: true, sourceURL: nil,
+                sourceName: String(localized: "\(appName) (App Store app)"), storeID: nil
+            )
+        }
         if let size = values?.fileSize, size > ExtensionPackage.maxBytes { throw ExtensionPackage.Failure.tooLarge }
         let archive = try ExtensionPackage.archive(from: Data(contentsOf: url))
         let file = try Self.stage(archive)

@@ -117,6 +117,17 @@ private struct WebExtensionList: View {
                     }
                     .buttonStyle(PressedButtonStyle())
                     .disabled(working)
+
+                    SettingsHairline(scheme: scheme)
+
+                    NavigationLink {
+                        AppStoreExtensionGuide(scheme: scheme)
+                    } label: {
+                        SettingsRow(title: "Safari extensions from App Store apps", systemImage: "app.badge", scheme: scheme) {
+                            SettingsChevron(scheme: scheme)
+                        }
+                    }
+                    .buttonStyle(PressedButtonStyle())
                 }
                 .liftCard(scheme)
             }
@@ -128,7 +139,7 @@ private struct WebExtensionList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Text("Extensions in the Chrome and Firefox format work here: a .zip, .xpi or .crx file, or a folder with a manifest.json. Extensions bought for Safari on the App Store can\u{2019}t run in other browsers. An extension can read and change everything on the sites it may reach, so only install ones you trust.")
+            Text("Extensions in the Chrome and Firefox format work here: a .zip, .xpi or .crx file, or a folder with a manifest.json. So do Safari extensions inside App Store apps (.ipa files). An extension can read and change everything on the sites it may reach, so only install ones you trust.")
                 .zenFont(13, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.55))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,6 +190,59 @@ private struct WebExtensionList: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+/// How to install the Safari extension inside an App Store app: get the
+/// app's .ipa with ipatool on a computer, then add it from Files.
+private struct AppStoreExtensionGuide: View {
+    let scheme: ColorScheme
+
+    private static let commands = """
+    ipatool auth login --email name@example.com
+    ipatool search "App name" --limit 5
+    ipatool download --bundle-identifier com.example.app --purchase --output app.ipa
+    """
+
+    var body: some View {
+        SettingsSubpage(title: "Safari extensions from App Store apps", scheme: scheme) {
+            paragraph("Safari extensions that come inside App Store apps work here too. The extension is taken out of the app\u{2019}s .ipa file; the app itself isn\u{2019}t installed or run.")
+
+            SettingsSection(title: "Get the .ipa", scheme: scheme) {
+                VStack(alignment: .leading, spacing: 12) {
+                    paragraph("On a computer, install ipatool (github.com/majd/ipatool) and sign in with an Apple ID: a spare one is better than your main account. Then find the app and download it:")
+                    Text(verbatim: Self.commands)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Palette.ink(scheme).opacity(0.85))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Palette.ink(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    paragraph("Free apps are added to the account as they download; paid ones must be bought with that account first.")
+                }
+                .padding(16)
+                .liftCard(scheme)
+            }
+
+            SettingsSection(title: "Install it", scheme: scheme) {
+                paragraph("Copy the .ipa to this iPhone, in Files for example. Then, in Extensions, tap Add from Files and pick it.")
+                    .padding(16)
+                    .liftCard(scheme)
+            }
+
+            SettingsSection(title: "Good to know", scheme: scheme) {
+                paragraph("Extensions that need their own app, to check a subscription, sign in or sync settings, may not fully work, as the app doesn\u{2019}t run here. Use only extensions you got yourself, and don\u{2019}t share the files.")
+                    .padding(16)
+                    .liftCard(scheme)
+            }
+        }
+    }
+
+    private func paragraph(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .zenFont(14, design: .rounded)
+            .foregroundStyle(Palette.ink(scheme).opacity(0.75))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
