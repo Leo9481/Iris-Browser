@@ -261,10 +261,13 @@ enum ExtensionCompatLayer {
           }
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
-        // manager's icon and list in a login field) places them from the
-        // window's size and scroll. The iPhone keyboard moves the visible
-        // area without either, so they stay where they were: a resize,
-        // once the keyboard settles, has them placed again.
+        // manager's icon and list in a login field) places them when the
+        // window scrolls or resizes. On the iPhone the keyboard, and the
+        // page sliding to show the field, move the visible area without
+        // telling the window, and the layout catches up a moment after:
+        // the icon stayed where it was first put, a field too low. Once
+        // the visible area has settled, and again a little later, the
+        // window hears a scroll, so the extension places them again.
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
@@ -273,15 +276,25 @@ enum ExtensionCompatLayer {
           var vv = g.visualViewport;
           if (overlays && vv && !g.__zbrowserKeyboardRelay) {
             g.__zbrowserKeyboardRelay = true;
-            var settle = null, lastHeight = vv.height;
-            vv.addEventListener("resize", function () {
-              if (Math.abs(vv.height - lastHeight) < 40) return;
+            var soon = null, later = null, lastHeight = vv.height;
+            var typing = function () {
+              var el = document.activeElement;
+              return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
+            };
+            var nudge = function () {
+              try { window.dispatchEvent(new Event("scroll")); } catch (e) {}
+            };
+            var moved = function () {
+              var keyboard = Math.abs(vv.height - lastHeight) >= 40;
               lastHeight = vv.height;
-              clearTimeout(settle);
-              settle = setTimeout(function () {
-                try { window.dispatchEvent(new Event("resize")); } catch (e) {}
-              }, 300);
-            });
+              if (!keyboard && !typing()) return;
+              clearTimeout(soon); clearTimeout(later);
+              soon = setTimeout(nudge, 150);
+              later = setTimeout(nudge, 700);
+            };
+            vv.addEventListener("resize", moved);
+            vv.addEventListener("scroll", moved);
+            document.addEventListener("focusin", function () { setTimeout(moved, 50); }, true);
           }
         } catch (e) {}
         var posted = {}, count = 0;
