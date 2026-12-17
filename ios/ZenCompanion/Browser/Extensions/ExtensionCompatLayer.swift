@@ -2375,6 +2375,25 @@ enum ExtensionCompatLayer {
           try { inWebsite = isExtensionPage && g.parent && g.parent !== g; } catch (e) { inWebsite = true; }
           if (inWebsite && typeof g.addEventListener === "function") {
             report("shown inside a website's page");
+            // Extensions check that the page around their own frames is an
+            // extension's: Bitwarden's list accepts only chrome-, moz- and
+            // safari-web-extension: addresses, and quietly draws nothing for
+            // WebKit's webkit-extension:. Here the scheme reads as Safari's;
+            // the address itself, and its origin, stay as they are.
+            try {
+              var protocol = Object.getOwnPropertyDescriptor(URL.prototype, "protocol");
+              if (protocol && protocol.get && !protocol.get.__zbrowser) {
+                var readProtocol = protocol.get;
+                var asSafari = function () {
+                  var value = readProtocol.call(this);
+                  return value === "webkit-extension:" ? "safari-web-extension:" : value;
+                };
+                asSafari.__zbrowser = true;
+                Object.defineProperty(URL.prototype, "protocol", {
+                  get: asSafari, set: protocol.set, configurable: true, enumerable: protocol.enumerable
+                });
+              }
+            } catch (e) {}
             // A moment later: what it drew, and whether a message from it
             // reaches the page around it (the content script notes that).
             setTimeout(function () {
