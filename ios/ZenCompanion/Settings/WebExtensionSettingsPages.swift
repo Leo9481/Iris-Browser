@@ -126,6 +126,7 @@ private struct WebExtensionList: View {
                         SettingsRow(title: "Safari extensions from App Store apps", systemImage: "app.badge", scheme: scheme) {
                             SettingsChevron(scheme: scheme)
                         }
+                        .settingsAnchor("app_store_extensions")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }

@@ -125,6 +125,7 @@ extension SettingsSearchItem {
         .init(id: "never_translate", title: "Never translate automatically", page: .translation, anchor: "never_translate", symbol: "nosign"),
         .init(id: "pinned_extensions", title: "Pinned in the menu", page: .extensions, anchor: "pinned_extensions", symbol: "pin"),
         .init(id: "add_extension", title: "Add from Files", page: .extensions, anchor: "add_extension", symbol: "doc.badge.plus"),
+        .init(id: "app_store_extensions", title: "Safari extensions from App Store apps", page: .extensions, anchor: "app_store_extensions", symbol: "app.badge"),
         .init(id: "import_userscript", title: "Import a file", page: .userscripts, anchor: "import_userscript", symbol: "doc.badge.plus"),
         .init(id: "update_userscripts", title: "Check for updates", page: .userscripts, anchor: "update_userscripts", symbol: "arrow.triangle.2.circlepath"),
     ]

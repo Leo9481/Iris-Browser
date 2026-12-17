@@ -54868,6 +54868,58 @@
           }
         }
       }
+    },
+    "settings_search.keywords.app_store_extensions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, install, extension, download"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, installieren, erweiterung, herunterladen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, instalar, extensión, descargar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, installer, extension, télécharger"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, installare, estensione, scaricare"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, instalar, extensão, baixar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, установить, расширение, скачать"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ipa, ipatool, app store, safari, 安装, 扩展, 下载"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
