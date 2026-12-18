@@ -261,13 +261,14 @@ enum ExtensionCompatLayer {
           }
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
-        // manager's icon and list in a login field) places them from the
-        // field's IntersectionObserver / getBoundingClientRect and repositions
-        // when the window scrolls or resizes. Normalize IntersectionObserver
-        // rects when WebKit's explicit-root geometry disagrees with
-        // getBoundingClientRect, and dispatch window resize (since scroll is
-        // ignored when scrollY is unchanged) when the field moves or the
-        // keyboard settles over a visible overlay frame.
+        // manager's icon and list in a login field) places them with fixed
+        // coordinates inside top-layer popovers and repositions on window
+        // scroll or resize. When iOS WebKit has a non-zero visual viewport
+        // offset around keyboard transitions, those top-layer iframes can
+        // render shifted by that offset. Compensate synchronously whenever
+        // a pixel top/left applied to an overlay iframe drifts from its
+        // measured rect, reverting immediately if the adjustment doesn't
+        // move it closer.
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
@@ -276,41 +277,8 @@ enum ExtensionCompatLayer {
           var vv = g.visualViewport;
           if (overlays && vv && !g.__zbrowserKeyboardRelay) {
             g.__zbrowserKeyboardRelay = true;
-            var ioCorrected = 0;
-            var lastIoDiff = "0";
-            var OrigIO = g.IntersectionObserver;
-            if (OrigIO && !OrigIO.__zbrowserNorm) {
-              var WrappedIO = function (cb, opts) {
-                var wrapped = function (entries, observer) {
-                  for (var i = 0; i < entries.length; i++) {
-                    var entry = entries[i];
-                    try {
-                      var r = entry && entry.boundingClientRect;
-                      var t = entry && entry.target;
-                      if (r && t && t.getBoundingClientRect) {
-                        var real = t.getBoundingClientRect();
-                        var dy = Math.round(real.top - r.top);
-                        var dx = Math.round(real.left - r.left);
-                        if (Math.abs(dy) >= 1 || Math.abs(dx) >= 1) {
-                          ioCorrected++;
-                          lastIoDiff = dy + "," + dx;
-                          Object.defineProperty(entry, "boundingClientRect", {
-                            value: real,
-                            configurable: true,
-                            enumerable: true
-                          });
-                        }
-                      }
-                    } catch (e) {}
-                  }
-                  return cb.call(this, entries, observer);
-                };
-                return new OrigIO(wrapped, opts);
-              };
-              WrappedIO.prototype = OrigIO.prototype;
-              WrappedIO.__zbrowserNorm = true;
-              g.IntersectionObserver = WrappedIO;
-            }
+            var fixCount = 0;
+            var lastDrift = "0";
             var roots = [];
             try {
               var origAttachShadow = Element.prototype.attachShadow;
@@ -339,6 +307,78 @@ enum ExtensionCompatLayer {
               }
               return out;
             };
+            var findOverlayFrameByStyle = function (style) {
+              var items = overlayFrames();
+              for (var i = 0; i < items.length; i++) {
+                if (items[i].frame.style === style) return items[i].frame;
+              }
+              return null;
+            };
+            var pxPattern = /^-?\d+(?:\.\d+)?px$/;
+            var adjustDrift = function (style, prop, rawValue, applyFn) {
+              try {
+                if (prop !== "top" && prop !== "left") return;
+                var str = String(rawValue);
+                if (!pxPattern.test(str)) return;
+                var frame = findOverlayFrameByStyle(style);
+                if (!frame || !frame.isConnected) return;
+                var cs = g.getComputedStyle ? g.getComputedStyle(frame) : null;
+                if (!cs || cs.position !== "fixed" || cs.display === "none") return;
+                var wanted = parseFloat(str);
+                var rect = frame.getBoundingClientRect();
+                var drift = rect[prop] - wanted;
+                if (Math.abs(drift) < 1 || Math.abs(drift) >= 500) return;
+                var corrected = Math.round((wanted - drift) * 100) / 100;
+                applyFn(corrected + "px");
+                var rect2 = frame.getBoundingClientRect();
+                if (Math.abs(rect2[prop] - wanted) >= Math.abs(drift)) {
+                  applyFn(str);
+                  return;
+                }
+                fixCount++;
+                lastDrift = prop + ":" + Math.round(drift);
+              } catch (e) {}
+            };
+            try {
+              var styleProto = g.CSSStyleDeclaration && g.CSSStyleDeclaration.prototype;
+              var origSetProperty = styleProto && styleProto.setProperty;
+              if (origSetProperty && !origSetProperty.__zbrowserDrift) {
+                var wrappedSetProperty = function (property, value, priority) {
+                  var res = origSetProperty.call(this, property, value, priority);
+                  var prop = String(property || "").toLowerCase();
+                  if (prop === "top" || prop === "left") {
+                    var self = this;
+                    adjustDrift(self, prop, value, function (v) {
+                      origSetProperty.call(self, property, v, priority);
+                    });
+                  }
+                  return res;
+                };
+                wrappedSetProperty.__zbrowserDrift = true;
+                styleProto.setProperty = wrappedSetProperty;
+              }
+              if (styleProto) {
+                ["top", "left"].forEach(function (axis) {
+                  var desc = Object.getOwnPropertyDescriptor(styleProto, axis);
+                  if (!desc || !desc.configurable || typeof desc.set !== "function" || desc.set.__zbrowserDrift) return;
+                  var origSet = desc.set;
+                  var wrappedSet = function (value) {
+                    origSet.call(this, value);
+                    var self = this;
+                    adjustDrift(self, axis, value, function (v) {
+                      origSet.call(self, v);
+                    });
+                  };
+                  wrappedSet.__zbrowserDrift = true;
+                  Object.defineProperty(styleProto, axis, {
+                    get: desc.get,
+                    set: wrappedSet,
+                    configurable: true,
+                    enumerable: desc.enumerable
+                  });
+                });
+              }
+            } catch (e) {}
             var typing = function () {
               var el = document.activeElement;
               return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
@@ -368,7 +408,7 @@ enum ExtensionCompatLayer {
                 }
                 noted++;
                 note("place(" + tag + "): field " + rnd(f.left) + "," + rnd(f.top) + " " + rnd(f.width) + "x" + rnd(f.height)
-                  + "; io " + lastIoDiff + " (" + ioCorrected + ")"
+                  + "; fix " + fixCount + " (" + lastDrift + ")"
                   + "; doc " + docTop + " scroll " + rnd(window.scrollY || 0)
                   + "; view " + rnd(vv.height) + "/" + rnd(innerHeight) + " top " + rnd(vv.offsetTop)
                   + "; ifr [" + (parts.join(" | ") || "none") + "] #" + noted);
@@ -380,7 +420,9 @@ enum ExtensionCompatLayer {
               var el = document.activeElement;
               if (!el || !typing()) return;
               var run = ++watching;
-              var last = el.getBoundingClientRect();
+              var r0 = el.getBoundingClientRect();
+              var lastTop = r0.top + (window.scrollY || 0);
+              var lastLeft = r0.left + (window.scrollX || 0);
               var still = 0, moving = false, frames = 0;
               clearTimeout(focusReportTimer);
               focusReportTimer = setTimeout(function () { reportPlace("focus"); }, 1600);
@@ -388,8 +430,11 @@ enum ExtensionCompatLayer {
                 if (run !== watching || document.activeElement !== el) return;
                 frames++;
                 var now = el.getBoundingClientRect();
-                var shifted = Math.abs(now.top - last.top) >= 1 || Math.abs(now.left - last.left) >= 1;
-                last = now;
+                var docTopNow = now.top + (window.scrollY || 0);
+                var docLeftNow = now.left + (window.scrollX || 0);
+                var shifted = Math.abs(docTopNow - lastTop) >= 1 || Math.abs(docLeftNow - lastLeft) >= 1;
+                lastTop = docTopNow;
+                lastLeft = docLeftNow;
                 if (shifted) {
                   still = 0;
                   if (!moving) { moving = true; nudge(); }
