@@ -261,15 +261,13 @@ enum ExtensionCompatLayer {
           }
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
-        // manager's icon and list in a login field) places them when a field
-        // is focused, and again when the window scrolls or resizes. On the
-        // iPhone the tapped field is still moving then (the keyboard opening,
-        // the page sliding to show it), and neither the keyboard nor the
-        // slide tells the window: the icon showed a field too low until the
-        // next scroll. So the focused field is watched for a moment: when it
-        // starts moving the window hears a scroll (the extension hides its
-        // frames), and once it has stood still, another (it places them
-        // where the field ended up).
+        // manager's icon and list in a login field) places them from the
+        // field's IntersectionObserver / getBoundingClientRect and repositions
+        // when the window scrolls or resizes. Normalize IntersectionObserver
+        // rects when WebKit's explicit-root geometry disagrees with
+        // getBoundingClientRect, and dispatch window resize (since scroll is
+        // ignored when scrollY is unchanged) when the field moves or the
+        // keyboard settles over a visible overlay frame.
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
@@ -278,22 +276,114 @@ enum ExtensionCompatLayer {
           var vv = g.visualViewport;
           if (overlays && vv && !g.__zbrowserKeyboardRelay) {
             g.__zbrowserKeyboardRelay = true;
+            var ioCorrected = 0;
+            var lastIoDiff = "0";
+            var OrigIO = g.IntersectionObserver;
+            if (OrigIO && !OrigIO.__zbrowserNorm) {
+              var WrappedIO = function (cb, opts) {
+                var wrapped = function (entries, observer) {
+                  for (var i = 0; i < entries.length; i++) {
+                    var entry = entries[i];
+                    try {
+                      var r = entry && entry.boundingClientRect;
+                      var t = entry && entry.target;
+                      if (r && t && t.getBoundingClientRect) {
+                        var real = t.getBoundingClientRect();
+                        var dy = Math.round(real.top - r.top);
+                        var dx = Math.round(real.left - r.left);
+                        if (Math.abs(dy) >= 1 || Math.abs(dx) >= 1) {
+                          ioCorrected++;
+                          lastIoDiff = dy + "," + dx;
+                          Object.defineProperty(entry, "boundingClientRect", {
+                            value: real,
+                            configurable: true,
+                            enumerable: true
+                          });
+                        }
+                      }
+                    } catch (e) {}
+                  }
+                  return cb.call(this, entries, observer);
+                };
+                return new OrigIO(wrapped, opts);
+              };
+              WrappedIO.prototype = OrigIO.prototype;
+              WrappedIO.__zbrowserNorm = true;
+              g.IntersectionObserver = WrappedIO;
+            }
+            var roots = [];
+            try {
+              var origAttachShadow = Element.prototype.attachShadow;
+              if (origAttachShadow && !origAttachShadow.__zbrowserTrack) {
+                var trackedAttach = function (init) {
+                  var root = origAttachShadow.call(this, init);
+                  try {
+                    if (roots.length >= 24) roots.shift();
+                    roots.push({ host: this, root: root });
+                  } catch (e) {}
+                  return root;
+                };
+                trackedAttach.__zbrowserTrack = true;
+                Element.prototype.attachShadow = trackedAttach;
+              }
+            } catch (e) {}
+            var overlayFrames = function () {
+              var out = [];
+              for (var i = 0; i < roots.length; i++) {
+                var item = roots[i];
+                if (!item || !item.host || !item.host.isConnected || !item.root) continue;
+                var frames = item.root.querySelectorAll("iframe");
+                for (var j = 0; j < frames.length; j++) {
+                  out.push({ host: item.host, frame: frames[j] });
+                }
+              }
+              return out;
+            };
             var typing = function () {
               var el = document.activeElement;
               return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
             };
             var nudge = function () {
-              try { window.dispatchEvent(new Event("scroll")); } catch (e) {}
+              try { window.dispatchEvent(new Event("resize")); } catch (e) {}
             };
-            // For now: how far the field moved after the tap (a few lines a page).
             var noted = 0;
+            var rnd = function (n) { return Math.round(n); };
+            var reportPlace = function (tag) {
+              try {
+                if (noted >= 8) return;
+                var el = document.activeElement;
+                if (!el || !typing()) return;
+                var f = el.getBoundingClientRect();
+                var docTop = document.documentElement ? rnd(document.documentElement.getBoundingClientRect().top) : "-";
+                var items = overlayFrames();
+                var parts = [];
+                for (var i = 0; i < items.length && parts.length < 4; i++) {
+                  var h = items[i].host, fr = items[i].frame;
+                  var b = fr.getBoundingClientRect();
+                  var cssTop = fr.style.top || "-";
+                  var pop = "no";
+                  try { pop = h.matches(":popover-open") ? "open" : (h.hasAttribute("popover") ? "pop" : "no"); } catch (e) {}
+                  var hid = (fr.style.opacity === "0" || fr.style.display === "none") ? "hid" : "vis";
+                  parts.push(cssTop + "/" + rnd(b.top) + " " + rnd(b.width) + "x" + rnd(b.height) + " " + pop + " " + hid);
+                }
+                noted++;
+                note("place(" + tag + "): field " + rnd(f.left) + "," + rnd(f.top) + " " + rnd(f.width) + "x" + rnd(f.height)
+                  + "; io " + lastIoDiff + " (" + ioCorrected + ")"
+                  + "; doc " + docTop + " scroll " + rnd(window.scrollY || 0)
+                  + "; view " + rnd(vv.height) + "/" + rnd(innerHeight) + " top " + rnd(vv.offsetTop)
+                  + "; ifr [" + (parts.join(" | ") || "none") + "] #" + noted);
+              } catch (e) {}
+            };
             var watching = 0;
+            var focusReportTimer = null;
             var watch = function () {
               var el = document.activeElement;
               if (!el || !typing()) return;
               var run = ++watching;
-              var first = el.getBoundingClientRect();
-              var last = first, still = 0, moving = false, frames = 0, moves = 0;
+              var last = el.getBoundingClientRect();
+              var still = 0, moving = false, frames = 0;
+              clearTimeout(focusReportTimer);
+              focusReportTimer = setTimeout(function () { reportPlace("focus"); }, 1600);
               var step = function () {
                 if (run !== watching || document.activeElement !== el) return;
                 frames++;
@@ -302,28 +392,34 @@ enum ExtensionCompatLayer {
                 last = now;
                 if (shifted) {
                   still = 0;
-                  if (!moving) { moving = true; moves++; nudge(); }
+                  if (!moving) { moving = true; nudge(); }
                 } else if (moving && ++still >= 6) {
                   moving = false;
                   nudge();
                 }
-                // About two seconds: long enough for the keyboard and the slide.
                 if (frames < 120) { requestAnimationFrame(step); return; }
                 if (moving) nudge();
-                if (noted < 6) {
-                  noted++;
-                  note("place: field moved " + Math.round(last.top - first.top) + " px after the tap (" + moves
-                    + (moves === 1 ? " move" : " moves") + "), view " + Math.round(vv.height) + "/" + innerHeight
-                    + " top " + Math.round(vv.offsetTop) + " #" + noted);
-                }
               };
               requestAnimationFrame(step);
             };
             var lastHeight = vv.height;
+            var kbTimer = null;
             var resized = function () {
               if (Math.abs(vv.height - lastHeight) < 40) return;
               lastHeight = vv.height;
               watch();
+              clearTimeout(kbTimer);
+              kbTimer = setTimeout(function () {
+                if (typing()) {
+                  var items = overlayFrames();
+                  var visible = items.some(function (it) {
+                    var b = it.frame.getBoundingClientRect();
+                    return b.width > 0 && b.height > 0 && it.frame.style.opacity !== "0";
+                  });
+                  if (visible) nudge();
+                }
+                setTimeout(function () { reportPlace("kb"); }, 150);
+              }, 250);
             };
             vv.addEventListener("resize", resized);
             vv.addEventListener("scroll", function () { if (typing()) watch(); });
