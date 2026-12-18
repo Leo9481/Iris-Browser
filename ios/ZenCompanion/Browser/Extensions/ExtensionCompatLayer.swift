@@ -284,13 +284,35 @@ enum ExtensionCompatLayer {
             var nudge = function () {
               try { window.dispatchEvent(new Event("scroll")); } catch (e) {}
             };
+            // For now: where the focused field and the extension's own
+            // frames sit, against the visible area (a few lines a page).
+            var measured = 0;
+            var measure = function () {
+              try {
+                if (measured >= 8) return;
+                var el = document.activeElement;
+                if (!el || !typing()) return;
+                var r = function (n) { return Math.round(n); };
+                var f = el.getBoundingClientRect();
+                var boxes = [];
+                var all = document.querySelectorAll("[popover]");
+                for (var i = 0; i < all.length && boxes.length < 2; i++) {
+                  var b = all[i].getBoundingClientRect();
+                  boxes.push(r(b.left) + "," + r(b.top) + " " + r(b.width) + "x" + r(b.height) + " css " + (all[i].style.top || "-"));
+                }
+                measured++;
+                note("place: field " + r(f.left) + "," + r(f.top) + " " + r(f.width) + "x" + r(f.height)
+                  + "; view top " + r(vv.offsetTop) + " page " + r(vv.pageTop) + " h " + r(vv.height) + "/" + innerHeight
+                  + " scroll " + r(scrollY) + "; frames " + (boxes.join(" | ") || "none") + " #" + measured);
+              } catch (e) {}
+            };
             var moved = function () {
               var keyboard = Math.abs(vv.height - lastHeight) >= 40;
               lastHeight = vv.height;
               if (!keyboard && !typing()) return;
               clearTimeout(soon); clearTimeout(later);
               soon = setTimeout(nudge, 150);
-              later = setTimeout(nudge, 700);
+              later = setTimeout(function () { nudge(); setTimeout(measure, 1200); }, 700);
             };
             vv.addEventListener("resize", moved);
             vv.addEventListener("scroll", moved);
