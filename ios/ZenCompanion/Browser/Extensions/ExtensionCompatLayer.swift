@@ -261,13 +261,15 @@ enum ExtensionCompatLayer {
           }
         } catch (e) {}
         // An extension that lays its own frames over a page (a password
-        // manager's icon and list in a login field) places them when the
-        // window scrolls or resizes. On the iPhone the keyboard, and the
-        // page sliding to show the field, move the visible area without
-        // telling the window, and the layout catches up a moment after:
-        // the icon stayed where it was first put, a field too low. Once
-        // the visible area has settled, and again a little later, the
-        // window hears a scroll, so the extension places them again.
+        // manager's icon and list in a login field) places them when a field
+        // is focused, and again when the window scrolls or resizes. On the
+        // iPhone the tapped field is still moving then (the keyboard opening,
+        // the page sliding to show it), and neither the keyboard nor the
+        // slide tells the window: the icon showed a field too low until the
+        // next scroll. So the focused field is watched for a moment: when it
+        // starts moving the window hears a scroll (the extension hides its
+        // frames), and once it has stood still, another (it places them
+        // where the field ended up).
         try {
           var overlays = ((api.runtime.getManifest() || {}).web_accessible_resources || []).some(function (entry) {
             var list = typeof entry === "string" ? [entry] : (entry && entry.resources) || [];
@@ -276,7 +278,6 @@ enum ExtensionCompatLayer {
           var vv = g.visualViewport;
           if (overlays && vv && !g.__zbrowserKeyboardRelay) {
             g.__zbrowserKeyboardRelay = true;
-            var soon = null, later = null, lastHeight = vv.height;
             var typing = function () {
               var el = document.activeElement;
               return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
@@ -284,39 +285,49 @@ enum ExtensionCompatLayer {
             var nudge = function () {
               try { window.dispatchEvent(new Event("scroll")); } catch (e) {}
             };
-            // For now: where the focused field and the extension's own
-            // frames sit, against the visible area (a few lines a page).
-            var measured = 0;
-            var measure = function () {
-              try {
-                if (measured >= 8) return;
-                var el = document.activeElement;
-                if (!el || !typing()) return;
-                var r = function (n) { return Math.round(n); };
-                var f = el.getBoundingClientRect();
-                var boxes = [];
-                var all = document.querySelectorAll("[popover]");
-                for (var i = 0; i < all.length && boxes.length < 2; i++) {
-                  var b = all[i].getBoundingClientRect();
-                  boxes.push(r(b.left) + "," + r(b.top) + " " + r(b.width) + "x" + r(b.height) + " css " + (all[i].style.top || "-"));
+            // For now: how far the field moved after the tap (a few lines a page).
+            var noted = 0;
+            var watching = 0;
+            var watch = function () {
+              var el = document.activeElement;
+              if (!el || !typing()) return;
+              var run = ++watching;
+              var first = el.getBoundingClientRect();
+              var last = first, still = 0, moving = false, frames = 0, moves = 0;
+              var step = function () {
+                if (run !== watching || document.activeElement !== el) return;
+                frames++;
+                var now = el.getBoundingClientRect();
+                var shifted = Math.abs(now.top - last.top) >= 1 || Math.abs(now.left - last.left) >= 1;
+                last = now;
+                if (shifted) {
+                  still = 0;
+                  if (!moving) { moving = true; moves++; nudge(); }
+                } else if (moving && ++still >= 6) {
+                  moving = false;
+                  nudge();
                 }
-                measured++;
-                note("place: field " + r(f.left) + "," + r(f.top) + " " + r(f.width) + "x" + r(f.height)
-                  + "; view top " + r(vv.offsetTop) + " page " + r(vv.pageTop) + " h " + r(vv.height) + "/" + innerHeight
-                  + " scroll " + r(scrollY) + "; frames " + (boxes.join(" | ") || "none") + " #" + measured);
-              } catch (e) {}
+                // About two seconds: long enough for the keyboard and the slide.
+                if (frames < 120) { requestAnimationFrame(step); return; }
+                if (moving) nudge();
+                if (noted < 6) {
+                  noted++;
+                  note("place: field moved " + Math.round(last.top - first.top) + " px after the tap (" + moves
+                    + (moves === 1 ? " move" : " moves") + "), view " + Math.round(vv.height) + "/" + innerHeight
+                    + " top " + Math.round(vv.offsetTop) + " #" + noted);
+                }
+              };
+              requestAnimationFrame(step);
             };
-            var moved = function () {
-              var keyboard = Math.abs(vv.height - lastHeight) >= 40;
+            var lastHeight = vv.height;
+            var resized = function () {
+              if (Math.abs(vv.height - lastHeight) < 40) return;
               lastHeight = vv.height;
-              if (!keyboard && !typing()) return;
-              clearTimeout(soon); clearTimeout(later);
-              soon = setTimeout(nudge, 150);
-              later = setTimeout(function () { nudge(); setTimeout(measure, 1200); }, 700);
+              watch();
             };
-            vv.addEventListener("resize", moved);
-            vv.addEventListener("scroll", moved);
-            document.addEventListener("focusin", function () { setTimeout(moved, 50); }, true);
+            vv.addEventListener("resize", resized);
+            vv.addEventListener("scroll", function () { if (typing()) watch(); });
+            document.addEventListener("focusin", watch, true);
           }
         } catch (e) {}
         var posted = {}, count = 0;
