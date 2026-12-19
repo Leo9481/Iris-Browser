@@ -1012,9 +1012,12 @@ struct MiniBrowserView: View {
     /// glass; only its layout viewport ends above the bar, so cookie banners
     /// and sticky CTAs lay out in the visible strip instead of under it.
     private var pageBottomClearance: CGFloat {
-        // Nothing to keep clear of while the chrome is away, the find bar's
-        // turn included.
-        guard !chromeHidden else { return 0 }
+        // Nothing to keep clear of while the chrome is away (the find bar's
+        // turn included) or while the keyboard covers the bottom bar.
+        // Leaving obscuredContentInsets non-zero under an open keyboard
+        // adds a dead gap above the keys and shifts WebKit's caret, touch
+        // targets, and top-layer popovers by that inset.
+        guard !chromeHidden, keyboardOverlap == 0 else { return 0 }
         return MiniBrowserChromeMetrics.height(above: chromeBottomInset)
     }
 
