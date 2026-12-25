@@ -122,9 +122,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         configuration.applicationNameForUserAgent = BrowserNavigationPolicy.safariApplicationName(
             systemVersion: UIDevice.current.systemVersion
         )
-        // A player's own fullscreen button then fills the screen, as it does
-        // in Safari.
-        configuration.preferences.isElementFullscreenEnabled = true
+        // Match Safari: iPad enables the DOM Fullscreen API so custom
+        // players fill the screen; iPhone leaves it off so custom players
+        // fall back to native video fullscreen (`webkitEnterFullscreen`)
+        // instead of WebKit's broken portrait element-fullscreen layout.
+        configuration.preferences.isElementFullscreenEnabled =
+            UIDevice.current.userInterfaceIdiom != .phone
         // A popup already carries its opener's store, which must stay.
         if let id = model.privateDataID {
             let store = PrivateBrowsing.dataStore(id)
