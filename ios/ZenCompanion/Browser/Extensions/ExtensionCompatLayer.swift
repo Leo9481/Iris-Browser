@@ -384,7 +384,7 @@ enum ExtensionCompatLayer {
               return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
             };
             var nudge = function () {
-              try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+              try { window.dispatchEvent(new Event("scroll")); } catch (e) {}
             };
             var noted = 0;
             var rnd = function (n) { return Math.round(n); };
@@ -454,17 +454,7 @@ enum ExtensionCompatLayer {
               lastHeight = vv.height;
               watch();
               clearTimeout(kbTimer);
-              kbTimer = setTimeout(function () {
-                if (typing()) {
-                  var items = overlayFrames();
-                  var visible = items.some(function (it) {
-                    var b = it.frame.getBoundingClientRect();
-                    return b.width > 0 && b.height > 0 && it.frame.style.opacity !== "0";
-                  });
-                  if (visible) nudge();
-                }
-                setTimeout(function () { reportPlace("kb"); }, 150);
-              }, 250);
+              kbTimer = setTimeout(function () { reportPlace("kb"); }, 400);
             };
             vv.addEventListener("resize", resized);
             vv.addEventListener("scroll", function () { if (typing()) watch(); });
@@ -489,8 +479,10 @@ enum ExtensionCompatLayer {
     // other browsers send no mousedown or mouseup for that tap. Safari on
     // iOS still sends them a moment later, and the extension's own "tapped
     // outside the list" check then closes what the tap just opened. Those
-    // two are held back here. This world's preventDefault only sees the
-    // extension's own calls, so a website's taps are never touched.
+    // two are held back here, and mousedown's default action is also
+    // prevented so iOS WebKit doesn't blur the focused field and dismiss
+    // the keyboard. This world's preventDefault only sees the extension's
+    // own calls, so a website's taps are never touched.
     (function () {
       try {
         var g = typeof globalThis !== "undefined" ? globalThis : self;
@@ -512,6 +504,7 @@ enum ExtensionCompatLayer {
             if (!cancelled) return;
             if (Date.now() - cancelled.at > 1000) { cancelled = null; return; }
             if (Math.abs(event.clientX - cancelled.x) > 30 || Math.abs(event.clientY - cancelled.y) > 30) return;
+            if (event.type === "mousedown") original.call(event);
             event.stopImmediatePropagation();
             cancelled.left--;
             if (cancelled.left <= 0) cancelled = null;
