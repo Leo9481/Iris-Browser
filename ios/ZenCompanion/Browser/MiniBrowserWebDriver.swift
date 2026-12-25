@@ -122,12 +122,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         configuration.applicationNameForUserAgent = BrowserNavigationPolicy.safariApplicationName(
             systemVersion: UIDevice.current.systemVersion
         )
-        // Match Safari: iPad enables the DOM Fullscreen API so custom
-        // players fill the screen; iPhone leaves it off so custom players
-        // fall back to native video fullscreen (`webkitEnterFullscreen`)
-        // instead of WebKit's broken portrait element-fullscreen layout.
-        configuration.preferences.isElementFullscreenEnabled =
-            UIDevice.current.userInterfaceIdiom != .phone
+        // A player's own fullscreen button then fills the screen, keeping the
+        // site's own controls and extra buttons.
+        configuration.preferences.isElementFullscreenEnabled = true
         // A popup already carries its opener's store, which must stay.
         if let id = model.privateDataID {
             let store = PrivateBrowsing.dataStore(id)
@@ -775,14 +772,25 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         // A page in fullscreen may turn sideways on an iPhone (see
-        // `PageFullscreenOrientation`).
+        // `PageFullscreenOrientation`). Wait until WebKit finishes entering
+        // or exiting fullscreen before rotating the scene, so its transition
+        // transform doesn't get caught mid-flight between portrait and landscape.
         fullscreenObservation = webView.observe(\.fullscreenState, options: [.new]) { webView, _ in
             let state = webView.fullscreenState
             DispatchQueue.main.async { [weak webView] in
-                // Back from WebKit's fullscreen: the page holder lays it out
-                // again (it leaves the page alone while WebKit has it).
-                if state == .notInFullscreen { webView?.superview?.setNeedsLayout() }
-                PageFullscreenOrientation.shared.fullscreenChanged(state == .enteringFullscreen || state == .inFullscreen)
+                switch state {
+                case .inFullscreen:
+                    PageFullscreenOrientation.shared.fullscreenChanged(true)
+                case .notInFullscreen:
+                    // Back from WebKit's fullscreen: the page holder lays it out
+                    // again (it leaves the page alone while WebKit has it).
+                    webView?.superview?.setNeedsLayout()
+                    PageFullscreenOrientation.shared.fullscreenChanged(false)
+                case .enteringFullscreen, .exitingFullscreen:
+                    break
+                @unknown default:
+                    break
+                }
             }
         }
 
