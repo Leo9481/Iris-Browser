@@ -340,6 +340,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         for page in gone {
             page.model.sleep()
             removeFiles(of: page)
+            WebExtensions.pageClosed(page)
         }
         allPages.removeAll { $0.model.isPrivate }
         discardPrivateData(of: gone)
@@ -430,6 +431,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         } else {
             allPages.append(page)
         }
+        WebExtensions.pageOpened(page)
         activate(page.id)
         return page
     }
@@ -438,7 +440,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// is in the page's section from then on.
     func activate(_ id: String) {
         guard let page = page(id) else { return }
-        if let current = active, current.id != id {
+        let previous = active
+        if let current = previous, current.id != id {
             leaveScreen(current)
         }
         showsPrivate = page.model.isPrivate
@@ -447,6 +450,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         wake(page)
         trimLivePages()
         persist()
+        if previous?.id != id { WebExtensions.pageActivated(page, previous: previous) }
     }
 
     private func leaveScreen(_ page: OpenPage) {
@@ -511,6 +515,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let wasActive = activeID == id
         page.model.sleep()
         allPages.remove(at: index)
+        WebExtensions.pageClosed(page)
         removeFiles(of: page)
         discardPrivateData(of: [page])
         for other in allPages where other.openerID == id {
@@ -535,6 +540,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         for page in gone {
             page.model.sleep()
             removeFiles(of: page)
+            WebExtensions.pageClosed(page)
         }
         let goneIDs = Set(gone.map(\.id))
         allPages.removeAll { goneIDs.contains($0.id) }
@@ -706,6 +712,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     func pageDidChange(_ model: MiniBrowserModel) {
+        if let page = allPages.first(where: { $0.model === model }) { WebExtensions.pageChanged(page) }
         guard allPages.contains(where: { $0.model === model && $0.isKept }) else { return }
         persist()
     }
@@ -714,6 +721,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// browser closes: the app can end at any moment without saying so.
     func pageDidFinishLoading(_ model: MiniBrowserModel) {
         guard let page = allPages.first(where: { $0.model === model }) else { return }
+        WebExtensions.pageChanged(page)
         saveIfItStays(page)
         saveHistory(of: page)
         guard page.id == activeID else { return }

@@ -112,14 +112,40 @@ enum AutofillBridge {
       }
 
       var lastUser = '';
-      document.addEventListener('focusin', function (event) {
-        var field = event.target;
+      var userTouched = false;
+      var initialFocused = document.activeElement;
+      if (initialFocused === document || initialFocused === document.body || initialFocused === document.documentElement) {
+        initialFocused = null;
+      }
+      function reportFocus(field) {
+        if (!field || field === document || field === document.body || field === document.documentElement) return;
         var login = loginKind(field);
         handler.postMessage({ op: 'focus', login: login, contact: login ? null : contactKind(field) });
+      }
+      document.addEventListener('focusin', function (event) {
+        if (!userTouched) initialFocused = event.target;
+        else initialFocused = null;
+        reportFocus(event.target);
       }, true);
+      document.addEventListener('touchstart', function (event) {
+        userTouched = true;
+        if (event.target && event.target === document.activeElement) {
+          var field = event.target;
+          if (initialFocused && field === initialFocused && loginKind(field)) {
+            initialFocused = null;
+            try {
+              field.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
+              field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+            } catch (e) {}
+          }
+          reportFocus(field);
+        }
+      }, { capture: true, passive: true });
       document.addEventListener('focusout', function () {
+        initialFocused = null;
         handler.postMessage({ op: 'focus', login: null, contact: null });
       }, true);
+      reportFocus(document.activeElement);
       document.addEventListener('input', function (event) {
         if (loginKind(event.target) === 'username') lastUser = event.target.value || '';
       }, true);
@@ -268,9 +294,11 @@ struct FillSuggestion {
 final class PageAutofill {
     private weak var model: MiniBrowserModel?
     private var clearTask: Task<Void, Never>?
+    private var lastFocus: (login: String?, contact: String?, scheme: String, host: String)?
 
     init(model: MiniBrowserModel) {
         self.model = model
+        model.pageAutofill = self
     }
 
     private var webView: MiniBrowserWebView? { model?.webView as? MiniBrowserWebView }
@@ -290,20 +318,31 @@ final class PageAutofill {
 
     func focusChanged(login: String?, contact: String?, scheme: String, host: String) {
         clearTask?.cancel()
+        if login != nil || contact != nil {
+            lastFocus = (login: login, contact: contact, scheme: scheme, host: host)
+        }
         let suggestion = WebAuthn.isSecure(scheme: scheme, host: host)
             ? suggestion(login: login, contact: contact, host: host)
             : nil
         if suggestion == nil {
+            let blurred = login == nil && contact == nil
             // Focus moving between two fields reports a blur first: wait a
             // moment so the bar doesn't flicker.
             clearTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
                 self?.webView?.fillSuggestion = nil
+                if blurred { self?.lastFocus = nil }
             }
         } else {
             webView?.fillSuggestion = suggestion
         }
+    }
+
+    func refreshFocusSuggestion() {
+        guard let focus = lastFocus, focus.login != nil,
+              currentHost == focus.host.lowercased() else { return }
+        focusChanged(login: focus.login, contact: focus.contact, scheme: focus.scheme, host: focus.host)
     }
 
     private func suggestion(login: String?, contact: String?, host: String) -> FillSuggestion? {

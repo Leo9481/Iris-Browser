@@ -612,6 +612,7 @@ final class PasskeyAuthenticator {
             waiting[other] = nil
         }
         waiting[key] = Waiting(model: model, request: request, challenge: challenge, candidates: candidates, answer: answer)
+        model.pageAutofill?.refreshFocusSuggestion()
     }
 
     /// The tab moved to another page: what the old one waited for ends.

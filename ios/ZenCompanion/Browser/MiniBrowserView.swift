@@ -339,307 +339,326 @@ struct MiniBrowserView: View {
         }
     }
 
+    /// The page and what rides with it (the new-page peek, the reader, its
+    /// covers and the menu's scrim), out of `body` so older compilers
+    /// can type-check it.
+    private var pageLayer: some View {
+        ZStack {
+            if revealingNewPage {
+                newPagePeek
+            }
+
+            ZStack {
+                // A new page is still blank while it flies in. Its own
+                // surface fills the card, so the deck behind it does
+                // not show through the empty web view.
+                if holdsNewPageSearch {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
+                            .fill(defaultBackground)
+                        RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
+                            .fill(Palette.lift(scheme))
+                    }
+                    .glassRim(cornerRadius: pagePose.corner)
+                    .frame(height: visiblePageHeight)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+
+                webPane
+                    .overlay {
+                        if let error = model.pageError {
+                            errorPanel(error)
+                        } else if model.isPrivate, model.opensWithSearch, !holdsNewPageSearch {
+                            incognitoNote
+                        }
+                    }
+                    // The page under the flight is still the old one.
+                    .opacity(newPageAwaitsOpen ? 0 : 1)
+
+                if let article = model.readerArticle, !newPageAwaitsOpen {
+                    ReaderView(
+                        article: article,
+                        scheme: scheme,
+                        bottomClearance: pageBottomClearance
+                    ) {
+                        model.closeReader()
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .overlay {
+                // On its way to its card the page already is the
+                // card: the site never shows in the move, nor does
+                // an article open in the reader over it.
+                if Self.coversPrivatePagesInFlight, model.isPrivate, pageFloats || privateCoverHolds {
+                    PrivatePageCover()
+                        // The page's own outline, corner for corner,
+                        // so nothing shows past it.
+                        .clipShape(floatingPageShape)
+                        .opacity(privateCoverFade)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(revealingNewPage || pageFloats ? Color.clear : sheetBackground)
+            .background(alignment: .top) { floatingPageShadow }
+            .overlay {
+                // A tap on the page while it lands takes it back.
+                if committingPull {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { returnPage() }
+                }
+            }
+            .modifier(PageSwipeShift(swipe: swipe))
+            .scaleEffect(pagePose.scale, anchor: .bottom)
+            .offset(x: pagePose.x, y: pagePose.y)
+
+            if model.menuExpanded {
+                // UIKit scrim, not a SwiftUI tap gesture. A SwiftUI
+                // gesture left on top of the web view kept eating
+                // touches after the menu closed.
+                PageDismissScrim {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        model.collapseMenu()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel(Text("browser.close_menu"))
+                .accessibilityAddTraits(.isButton)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            // Turned sideways or back: the home indicator's strip
+            // changes height with it.
+            if $0.size != pageFrame.size { safeBottom = Self.windowSafeBottom() }
+            pageFrame = $0
+            paneWidth = $0.width
+        }
+        .zIndex(pageFloats ? 2 : 0)
+    }
+
+    /// Bottom to top: the page, the overview, the picture flying between
+    /// them, and the chrome.
+    private var layers: some View {
+        ZStack {
+            pageLayer
+
+            if showOverview {
+                overview
+                    .id(deckGeneration)
+                    .allowsHitTesting(expandingCardID == nil && !overviewHoldsCards)
+                    .zIndex(1)
+            }
+
+            if let notice = model.pinNotice {
+                pinNoticeToast(notice)
+                    .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 84)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .environment(\.colorScheme, barScheme)
+                    .zIndex(5)
+            }
+
+            if fullscreenShown, model.videoFullscreen || sideways {
+                // Sideways the page stops short of the screen's edge,
+                // where its own edge swipe can't start: this strip, at
+                // the very edge, brings the exit button back instead.
+                Color.clear
+                    .frame(width: 24)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                        if value.translation.width < -20 { exitButtonReveals += 1 }
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .ignoresSafeArea()
+                    // The exit button itself stays reachable to VoiceOver.
+                    .accessibilityHidden(true)
+                    .zIndex(6.9)
+            }
+
+            if fullscreenShown, model.videoFullscreen || sideways {
+                // The same strip on the left edge: a swipe right brings
+                // the record button.
+                Color.clear
+                    .frame(width: 24)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                        if value.translation.width > 20 { recordButtonReveals += 1 }
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                    .zIndex(6.9)
+            }
+
+            if fullscreenShown {
+                FullscreenRecordButton(reveals: recordButtonReveals) {
+                    if ScreenRecording.shared.isRecording {
+                        ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
+                    } else {
+                        ScreenRecording.shared.isChoosingArea = true
+                    }
+                }
+                .padding(.top, max(90, screenSize.height * 0.3))
+                .padding(.leading, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .environment(\.colorScheme, barScheme)
+                .transition(.opacity)
+                .zIndex(7)
+            }
+
+            if fullscreenShown {
+                // A third of the way down the right edge: in reach of the
+                // thumb that swipes it back, and clear of the sheet's top
+                // strip, which keeps taps for itself.
+                FullscreenExitButton(reveals: exitButtonReveals) { fullscreen = false }
+                    .padding(.top, max(90, screenSize.height * 0.3))
+                    .padding(.trailing, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .environment(\.colorScheme, barScheme)
+                    .transition(.opacity)
+                    .zIndex(7)
+            }
+
+            if downloads.hasCapsuleTasks {
+                DownloadCapsuleView(shadowScheme: scheme) { showDownloads = true }
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.95)),
+                        removal: .move(edge: .bottom).combined(with: .opacity)
+                    ))
+                    .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, model.pinNotice == nil ? 84 : 148)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .environment(\.colorScheme, barScheme)
+                    .zIndex(5)
+            }
+
+            // Over the page, under every control.
+            RingLightOverlay(hidden: showOverview)
+                .zIndex(4)
+            // Both pills step aside while the menu is open over them.
+            RingLightPill(hidden: showOverview || model.menuExpanded)
+                .environment(\.colorScheme, barScheme)
+                .zIndex(6.5)
+            BackFlashPill(model: pages.active?.model, hidden: showOverview || model.menuExpanded)
+                .environment(\.colorScheme, barScheme)
+                .zIndex(6.5)
+            // In fullscreen the page has the screen; a swipe in from the
+            // left edge brings the record button, with the time, instead.
+            ScreenRecordingPill(hidden: model.menuExpanded || fullscreenShown) {
+                ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
+            }
+            .zIndex(6.6)
+            ScreenRecordingAreaPicker { area in
+                // A moment for the picker to leave the screen first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [model] in
+                    ScreenRecording.shared.start(area: area, page: model.webView) { model.showNotice($0) }
+                }
+            }
+            .zIndex(11)
+
+            newPageFlightLayer
+                .zIndex(5.5)
+
+            chrome
+                // Private pages wear the dark chrome, with the system's
+                // own white for its glyphs; the overview keeps the app's look.
+                .environment(\.colorScheme, privateChrome ? .dark : scheme)
+                .environment(\.browserInk, privateChrome ? .white : nil)
+                .zIndex(6)
+
+            // The private section behind its lock, and out of the app
+            // switcher's picture while the lock is on.
+            if privateSectionCovered {
+                PrivateTabsLockCover(
+                    onUnlock: { Task { _ = await privateTabs.unlock() } },
+                    onLeave: { switchSection(toPrivate: false) }
+                )
+                .transition(.opacity)
+                // Above the recording area picker too.
+                .zIndex(12)
+            }
+        }
+    }
+
+    /// The layers and what follows them as the page changes, apart from
+    /// `body`: older compilers can't type-check it all as one.
+    private var stage: some View {
+        layers
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .animation(.easeOut(duration: 0.2), value: privateSectionCovered)
+        .onChange(of: privateSectionCovered) { _, covered in
+            if covered { ScreenRecording.shared.isChoosingArea = false }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            privateTabs.sceneChanged(to: phase)
+            askToUnlockIfNeeded()
+            if phase != .active { RingLight.shared.turnOff() }
+            // iOS pauses an app's own recording in the background: it
+            // ends there and is saved.
+            if phase == .background {
+                ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
+            }
+            if phase == .background { HistoryAutoDelete.clean(keepingOpen: pages.allPages.map(\.url)) }
+        }
+        // The ring and the flash button are for the page on screen only.
+        .onChange(of: showOverview) { _, shown in
+            if shown {
+                RingLight.shared.turnOff()
+                BackFlash.shared.showsPill = false
+                model.exitVideoFullscreen()
+            }
+        }
+        // A video's fullscreen is the browser's own, with its exit
+        // button; it may turn the iPhone sideways.
+        .onChange(of: model.videoFullscreen) { _, on in
+            if fullscreen != on { withAnimation(barMotion) { fullscreen = on } }
+            PageFullscreenOrientation.shared.fullscreenChanged(on)
+        }
+        .onChange(of: fullscreen) { _, on in
+            if !on { model.exitVideoFullscreen() }
+        }
+        .background {
+            ZStack {
+                sheetBackground
+                // The status bar goes dark with the private page's cover.
+                if Self.coversPrivatePagesInFlight, model.isPrivate, pageFloats || privateCoverHolds {
+                    Palette.background(.dark).opacity(privateCoverFade)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: transitionEpoch) { _, epoch in
+            // Something else cut the flight short: the page asked for is
+            // still made, at once.
+            if let pending = pendingNewPage, pending.epoch != epoch {
+                openPendingNewPage()
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { newPageFlying = false }
+            }
+        }
+        .onChange(of: pageFloats) { _, floats in
+            guard !floats, !privateCoverHolds else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { privateCoverFade = 0 }
+        }
+        // A video in fullscreen reaches every edge: sideways, the safe
+        // areas left and right were black bars beside the picture.
+    }
+
     /// Bottom to top: the page, the overview, the picture flying between them,
     /// and the chrome. The dock stays on top of it all, so a page zooming into
     /// its card passes under the buttons, never over them.
     var body: some View {
         NavigationStack {
-            ZStack {
-                ZStack {
-                    if revealingNewPage {
-                        newPagePeek
-                    }
-
-                    ZStack {
-                        // A new page is still blank while it flies in. Its own
-                        // surface fills the card, so the deck behind it does
-                        // not show through the empty web view.
-                        if holdsNewPageSearch {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
-                                    .fill(defaultBackground)
-                                RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
-                                    .fill(Palette.lift(scheme))
-                            }
-                            .glassRim(cornerRadius: pagePose.corner)
-                            .frame(height: visiblePageHeight)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                        }
-
-                        webPane
-                            .overlay {
-                                if let error = model.pageError {
-                                    errorPanel(error)
-                                } else if model.isPrivate, model.opensWithSearch, !holdsNewPageSearch {
-                                    incognitoNote
-                                }
-                            }
-                            // The page under the flight is still the old one.
-                            .opacity(newPageAwaitsOpen ? 0 : 1)
-
-                        if let article = model.readerArticle, !newPageAwaitsOpen {
-                            ReaderView(
-                                article: article,
-                                scheme: scheme,
-                                bottomClearance: pageBottomClearance
-                            ) {
-                                model.closeReader()
-                            }
-                            .transition(.opacity)
-                        }
-                    }
-                    .overlay {
-                        // On its way to its card the page already is the
-                        // card: the site never shows in the move, nor does
-                        // an article open in the reader over it.
-                        if Self.coversPrivatePagesInFlight, model.isPrivate, pageFloats || privateCoverHolds {
-                            PrivatePageCover()
-                                // The page's own outline, corner for corner,
-                                // so nothing shows past it.
-                                .clipShape(floatingPageShape)
-                                .opacity(privateCoverFade)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .background(revealingNewPage || pageFloats ? Color.clear : sheetBackground)
-                    .background(alignment: .top) { floatingPageShadow }
-                    .overlay {
-                        // A tap on the page while it lands takes it back.
-                        if committingPull {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { returnPage() }
-                        }
-                    }
-                    .modifier(PageSwipeShift(swipe: swipe))
-                    .scaleEffect(pagePose.scale, anchor: .bottom)
-                    .offset(x: pagePose.x, y: pagePose.y)
-
-                    if model.menuExpanded {
-                        // UIKit scrim, not a SwiftUI tap gesture. A SwiftUI
-                        // gesture left on top of the web view kept eating
-                        // touches after the menu closed.
-                        PageDismissScrim {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                                model.collapseMenu()
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel(Text("browser.close_menu"))
-                        .accessibilityAddTraits(.isButton)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                    // Turned sideways or back: the home indicator's strip
-                    // changes height with it.
-                    if $0.size != pageFrame.size { safeBottom = Self.windowSafeBottom() }
-                    pageFrame = $0
-                    paneWidth = $0.width
-                }
-                .zIndex(pageFloats ? 2 : 0)
-
-                if showOverview {
-                    overview
-                        .id(deckGeneration)
-                        .allowsHitTesting(expandingCardID == nil && !overviewHoldsCards)
-                        .zIndex(1)
-                }
-
-                if let notice = model.pinNotice {
-                    pinNoticeToast(notice)
-                        .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 84)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .environment(\.colorScheme, barScheme)
-                        .zIndex(5)
-                }
-
-                if fullscreenShown, model.videoFullscreen || sideways {
-                    // Sideways the page stops short of the screen's edge,
-                    // where its own edge swipe can't start: this strip, at
-                    // the very edge, brings the exit button back instead.
-                    Color.clear
-                        .frame(width: 24)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 12).onEnded { value in
-                            if value.translation.width < -20 { exitButtonReveals += 1 }
-                        })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                        .ignoresSafeArea()
-                        // The exit button itself stays reachable to VoiceOver.
-                        .accessibilityHidden(true)
-                        .zIndex(6.9)
-                }
-
-                if fullscreenShown, model.videoFullscreen || sideways {
-                    // The same strip on the left edge: a swipe right brings
-                    // the record button.
-                    Color.clear
-                        .frame(width: 24)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 12).onEnded { value in
-                            if value.translation.width > 20 { recordButtonReveals += 1 }
-                        })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .ignoresSafeArea()
-                        .accessibilityHidden(true)
-                        .zIndex(6.9)
-                }
-
-                if fullscreenShown {
-                    FullscreenRecordButton(reveals: recordButtonReveals) {
-                        if ScreenRecording.shared.isRecording {
-                            ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
-                        } else {
-                            ScreenRecording.shared.isChoosingArea = true
-                        }
-                    }
-                    .padding(.top, max(90, screenSize.height * 0.3))
-                    .padding(.leading, 16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .environment(\.colorScheme, barScheme)
-                    .transition(.opacity)
-                    .zIndex(7)
-                }
-
-                if fullscreenShown {
-                    // A third of the way down the right edge: in reach of the
-                    // thumb that swipes it back, and clear of the sheet's top
-                    // strip, which keeps taps for itself.
-                    FullscreenExitButton(reveals: exitButtonReveals) { fullscreen = false }
-                        .padding(.top, max(90, screenSize.height * 0.3))
-                        .padding(.trailing, 16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .environment(\.colorScheme, barScheme)
-                        .transition(.opacity)
-                        .zIndex(7)
-                }
-
-                if downloads.hasCapsuleTasks {
-                    DownloadCapsuleView(shadowScheme: scheme) { showDownloads = true }
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.95)),
-                            removal: .move(edge: .bottom).combined(with: .opacity)
-                        ))
-                        .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, model.pinNotice == nil ? 84 : 148)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .environment(\.colorScheme, barScheme)
-                        .zIndex(5)
-                }
-
-                // Over the page, under every control.
-                RingLightOverlay(hidden: showOverview)
-                    .zIndex(4)
-                // Both pills step aside while the menu is open over them.
-                RingLightPill(hidden: showOverview || model.menuExpanded)
-                    .environment(\.colorScheme, barScheme)
-                    .zIndex(6.5)
-                BackFlashPill(model: pages.active?.model, hidden: showOverview || model.menuExpanded)
-                    .environment(\.colorScheme, barScheme)
-                    .zIndex(6.5)
-                // In fullscreen the page has the screen; a swipe in from the
-                // left edge brings the record button, with the time, instead.
-                ScreenRecordingPill(hidden: model.menuExpanded || fullscreenShown) {
-                    ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
-                }
-                .zIndex(6.6)
-                ScreenRecordingAreaPicker { area in
-                    // A moment for the picker to leave the screen first.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [model] in
-                        ScreenRecording.shared.start(area: area, page: model.webView) { model.showNotice($0) }
-                    }
-                }
-                .zIndex(11)
-
-                newPageFlightLayer
-                    .zIndex(5.5)
-
-                chrome
-                    // Private pages wear the dark chrome, with the system's
-                    // own white for its glyphs; the overview keeps the app's look.
-                    .environment(\.colorScheme, privateChrome ? .dark : scheme)
-                    .environment(\.browserInk, privateChrome ? .white : nil)
-                    .zIndex(6)
-
-                // The private section behind its lock, and out of the app
-                // switcher's picture while the lock is on.
-                if privateSectionCovered {
-                    PrivateTabsLockCover(
-                        onUnlock: { Task { _ = await privateTabs.unlock() } },
-                        onLeave: { switchSection(toPrivate: false) }
-                    )
-                    .transition(.opacity)
-                    // Above the recording area picker too.
-                    .zIndex(12)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .animation(.easeOut(duration: 0.2), value: privateSectionCovered)
-            .onChange(of: privateSectionCovered) { _, covered in
-                if covered { ScreenRecording.shared.isChoosingArea = false }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                privateTabs.sceneChanged(to: phase)
-                askToUnlockIfNeeded()
-                if phase != .active { RingLight.shared.turnOff() }
-                // iOS pauses an app's own recording in the background: it
-                // ends there and is saved.
-                if phase == .background {
-                    ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
-                }
-                if phase == .background { HistoryAutoDelete.clean(keepingOpen: pages.allPages.map(\.url)) }
-            }
-            // The ring and the flash button are for the page on screen only.
-            .onChange(of: showOverview) { _, shown in
-                if shown {
-                    RingLight.shared.turnOff()
-                    BackFlash.shared.showsPill = false
-                    model.exitVideoFullscreen()
-                }
-            }
-            // A video's fullscreen is the browser's own, with its exit
-            // button; it may turn the iPhone sideways.
-            .onChange(of: model.videoFullscreen) { _, on in
-                if fullscreen != on { withAnimation(barMotion) { fullscreen = on } }
-                PageFullscreenOrientation.shared.fullscreenChanged(on)
-            }
-            .onChange(of: fullscreen) { _, on in
-                if !on { model.exitVideoFullscreen() }
-            }
-            .background {
-                ZStack {
-                    sheetBackground
-                    // The status bar goes dark with the private page's cover.
-                    if Self.coversPrivatePagesInFlight, model.isPrivate, pageFloats || privateCoverHolds {
-                        Palette.background(.dark).opacity(privateCoverFade)
-                    }
-                }
-                .ignoresSafeArea()
-            }
-            .onChange(of: transitionEpoch) { _, epoch in
-                // Something else cut the flight short: the page asked for is
-                // still made, at once.
-                if let pending = pendingNewPage, pending.epoch != epoch {
-                    openPendingNewPage()
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { newPageFlying = false }
-                }
-            }
-            .onChange(of: pageFloats) { _, floats in
-                guard !floats, !privateCoverHolds else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { privateCoverFade = 0 }
-            }
-            // A video in fullscreen reaches every edge: sideways, the safe
-            // areas left and right were black bars beside the picture.
+            stage
             .ignoresSafeArea(edges: model.videoFullscreen ? .all : .bottom)
             .ignoresSafeArea(.keyboard)
             .presentationBackground(pages.active == nil ? Palette.background(scheme) : barBackground)
@@ -993,9 +1012,12 @@ struct MiniBrowserView: View {
     /// glass; only its layout viewport ends above the bar, so cookie banners
     /// and sticky CTAs lay out in the visible strip instead of under it.
     private var pageBottomClearance: CGFloat {
-        // Nothing to keep clear of while the chrome is away, the find bar's
-        // turn included.
-        guard !chromeHidden else { return 0 }
+        // Nothing to keep clear of while the chrome is away (the find bar's
+        // turn included) or while the keyboard covers the bottom bar.
+        // Leaving obscuredContentInsets non-zero under an open keyboard
+        // adds a dead gap above the keys and shifts WebKit's caret, touch
+        // targets, and top-layer popovers by that inset.
+        guard !chromeHidden, keyboardOverlap == 0 else { return 0 }
         return MiniBrowserChromeMetrics.height(above: chromeBottomInset)
     }
 

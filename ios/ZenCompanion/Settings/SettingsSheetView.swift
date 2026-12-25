@@ -415,6 +415,21 @@ struct SettingsSheet: View {
                 SettingsHairline(scheme: scheme)
 
                 NavigationLink {
+                    WebExtensionSettingsPage(scheme: scheme)
+                } label: {
+                    SettingsRow(
+                        title: "Extensions",
+                        systemImage: "puzzlepiece.extension",
+                        scheme: scheme
+                    ) {
+                        SettingsChevron(scheme: scheme)
+                    }
+                }
+                .buttonStyle(PressedButtonStyle())
+
+                SettingsHairline(scheme: scheme)
+
+                NavigationLink {
                     RaindropSettingsPage(scheme: scheme)
                 } label: {
                     SettingsRow(
@@ -1364,6 +1379,10 @@ private struct BackupSettingsPage: View {
             let names = scripts.map { $0.metadata.displayName(language: AppLanguage.current) }
                 .formatted(.list(type: .and))
             text += "\n\n" + String(localized: "Userscripts: \(names). They come back turned off: look at each one in Settings › Browser › Userscripts before you turn it on.")
+        }
+        if let items = WebExtensionStore.items(inBackup: file.webExtensions), !items.isEmpty {
+            let names = items.map(\.item.name).formatted(.list(type: .and))
+            text += "\n\n" + String(localized: "Extensions: \(names). They come back turned off: look at each one in Settings › Browser › Extensions before you turn it on.")
         }
         if file.vault != nil {
             text += "\n\n" + String(localized: "It has a locked part (sign-ins, VPN, website logins, history, private tabs). Enter its password to restore it too.")

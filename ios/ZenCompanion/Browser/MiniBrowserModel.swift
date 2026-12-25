@@ -477,6 +477,9 @@ final class MiniBrowserModel {
     /// The width class seen last, for a page created before its view.
     static var lastWindowIsWide = false
 
+    /// This tab's autofill bridge, notified when conditional passkeys arrive.
+    @ObservationIgnored weak var pageAutofill: PageAutofill?
+
     /// The phone's desktop mode: a desktop site laid out at 980 px in a
     /// phone's narrow window. iPad's desktop mode, and a wide window's,
     /// already lay the page out at the window's width.
@@ -1609,6 +1612,8 @@ final class MiniBrowserModel {
         }
         // The reader's own scripts last, after the blockers have set up.
         UserScriptInjection.add(userScripts, store: userScriptStore, to: controller, model: self, bridges: &userScriptBridges)
+        // Browser extensions' content scripts, which WebKit put there, go back on.
+        blocker.finishApplying(to: controller)
     }
 
     /// Which userscripts a web view carries, from which store revision.

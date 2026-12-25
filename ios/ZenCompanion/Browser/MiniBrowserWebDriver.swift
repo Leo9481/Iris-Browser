@@ -122,14 +122,17 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         configuration.applicationNameForUserAgent = BrowserNavigationPolicy.safariApplicationName(
             systemVersion: UIDevice.current.systemVersion
         )
-        // A player's own fullscreen button then fills the screen, as it does
-        // in Safari.
+        // A player's own fullscreen button then fills the screen, keeping the
+        // site's own controls and extra buttons.
         configuration.preferences.isElementFullscreenEnabled = true
         // A popup already carries its opener's store, which must stay.
         if let id = model.privateDataID {
             let store = PrivateBrowsing.dataStore(id)
             if configuration.websiteDataStore !== store { configuration.websiteDataStore = store }
         }
+        // Browser extensions (iOS 18.4 and later): normal pages, and private
+        // ones only for extensions the reader allowed there.
+        WebExtensions.configure(configuration, isPrivate: model.isPrivate)
         configuration.userContentController.addScriptMessageHandler(
             BrowserGeolocation.Handler(model: model),
             contentWorld: .page,
@@ -218,6 +221,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: PageSound.handlerName
         )
 
+        // Everything on the controller so far is Z-Browser's own; what WebKit
+        // adds for browser extensions from here on is kept by later setups.
+        ContentBlocker.shared.markOwnScripts(in: configuration.userContentController)
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = driver
         webView.uiDelegate = driver
@@ -766,14 +772,25 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         // A page in fullscreen may turn sideways on an iPhone (see
-        // `PageFullscreenOrientation`).
+        // `PageFullscreenOrientation`). Wait until WebKit finishes entering
+        // or exiting fullscreen before rotating the scene, so its transition
+        // transform doesn't get caught mid-flight between portrait and landscape.
         fullscreenObservation = webView.observe(\.fullscreenState, options: [.new]) { webView, _ in
             let state = webView.fullscreenState
             DispatchQueue.main.async { [weak webView] in
-                // Back from WebKit's fullscreen: the page holder lays it out
-                // again (it leaves the page alone while WebKit has it).
-                if state == .notInFullscreen { webView?.superview?.setNeedsLayout() }
-                PageFullscreenOrientation.shared.fullscreenChanged(state == .enteringFullscreen || state == .inFullscreen)
+                switch state {
+                case .inFullscreen:
+                    PageFullscreenOrientation.shared.fullscreenChanged(true)
+                case .notInFullscreen:
+                    // Back from WebKit's fullscreen: the page holder lays it out
+                    // again (it leaves the page alone while WebKit has it).
+                    webView?.superview?.setNeedsLayout()
+                    PageFullscreenOrientation.shared.fullscreenChanged(false)
+                case .enteringFullscreen, .exitingFullscreen:
+                    break
+                @unknown default:
+                    break
+                }
             }
         }
 
@@ -1127,6 +1144,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             self.finishRefresh()
             self.model?.updateCurrentURL(webView.url)
             if let model = self.model { model.host?.pageDidFinishLoading(model) }
+            WebExtensions.pageLoaded(webView)
             self.model?.checkRaindrop()
             self.model?.adoptPageTitle(webView.title ?? "")
             self.model?.recordVisit()

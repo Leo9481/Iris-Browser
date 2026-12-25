@@ -414,17 +414,55 @@ final class ContentBlocker {
         return BlockingConfiguration(ruleLists: wanted, consentSkip: skip)
     }
 
+    /// Every rule list Z-Browser has put on a page. Only these are taken
+    /// off again: browser extensions put their own lists on the same
+    /// controller (`declarativeNetRequest`), and those must stay.
+    private static var handedOutLists: [WKContentRuleList] = []
+    /// Z-Browser's own scripts on each controller, as they were after the
+    /// last setup. Any other script there was put by WebKit for a browser
+    /// extension (its content scripts) and is kept.
+    private static let ownScripts = NSMapTable<WKUserContentController, NSHashTable<WKUserScript>>.weakToStrongObjects()
+    /// Extension scripts lifted off during `apply`, put back by `finishApplying`.
+    private static let liftedScripts = NSMapTable<WKUserContentController, NSArray>.weakToStrongObjects()
+
+    /// Notes the scripts on [controller] as Z-Browser's own: called once a
+    /// page's own scripts are all in place.
+    func markOwnScripts(in controller: WKUserContentController) {
+        let own = NSHashTable<WKUserScript>.weakObjects()
+        for script in controller.userScripts { own.add(script) }
+        Self.ownScripts.setObject(own, forKey: controller)
+    }
+
     /// Puts a configuration on a web view's content controller. The caller
-    /// adds its own scripts afterwards, because this clears them.
+    /// adds its own scripts afterwards, because this clears them, and then
+    /// calls `finishApplying`, which puts back the extensions' scripts.
     func apply(_ configuration: BlockingConfiguration, to controller: WKUserContentController) {
-        controller.removeAllContentRuleLists()
+        for list in Self.handedOutLists {
+            controller.remove(list)
+        }
         for list in ruleLists.values.joined() where configuration.ruleLists.contains(list.identifier) {
             controller.add(list)
+            if !Self.handedOutLists.contains(where: { $0 === list }) { Self.handedOutLists.append(list) }
+        }
+        // A controller never marked holds only Z-Browser's scripts.
+        if let own = Self.ownScripts.object(forKey: controller) {
+            let lifted = controller.userScripts.filter { !own.contains($0) }
+            Self.liftedScripts.setObject(lifted as NSArray, forKey: controller)
         }
         controller.removeAllUserScripts()
         if let skip = configuration.consentSkip, let source = consentSource(skip: skip) {
             ConsentFrames.userScripts(source: source).forEach { controller.addUserScript($0) }
         }
+    }
+
+    /// After the caller's own scripts are back: notes them as Z-Browser's,
+    /// then puts back the extensions' scripts `apply` lifted off.
+    func finishApplying(to controller: WKUserContentController) {
+        markOwnScripts(in: controller)
+        if let lifted = Self.liftedScripts.object(forKey: controller) as? [WKUserScript] {
+            for script in lifted { controller.addUserScript(script) }
+        }
+        Self.liftedScripts.removeObject(forKey: controller)
     }
 
     /// The wrapped bundle for `skip`, built once rather than per page.

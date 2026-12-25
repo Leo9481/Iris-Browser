@@ -1,7 +1,11 @@
 import Foundation
 
 enum BrowserNavigationPolicy {
-    private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+    private static let webSchemes: Set<String> = [
+        "http", "https", "about", "data", "blob", "file", "javascript",
+        // A browser extension's own pages (its options, a tab it opens).
+        "webkit-extension",
+    ]
 
     static func loadsInWebView(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return true }

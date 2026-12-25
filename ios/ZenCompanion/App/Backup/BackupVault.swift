@@ -41,12 +41,16 @@ struct BackupVault: Codable {
     /// The installed userscripts, as JSON text: sealed, so a script can't be
     /// slipped into the backup without the password.
     var userScripts: String?
+    /// The installed browser extensions, as JSON text: sealed for the same
+    /// reason as the userscripts.
+    var webExtensions: String?
 
     var isEmpty: Bool {
         settings.isEmpty && sharedSettings.isEmpty && keychain.isEmpty && cookies.isEmpty
             && history == nil && privateTabs.isEmpty && (tabs ?? []).isEmpty
             && (passkeys ?? []).isEmpty && (logins ?? []).isEmpty
             && (toMove ?? []).isEmpty && userScriptValues == nil && userScripts == nil
+            && webExtensions == nil
     }
 }
 

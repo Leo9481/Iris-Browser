@@ -353,7 +353,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Tabs switch stacked at the top, a new page and Done at the bottom. A
     /// short phone gets smaller buttons, so the column always fits.
     private var overviewColumn: some View {
-        let roomy: CGFloat = 82 + 8 + 44 * 3 + 8 * 2 + 16 + 44 + 8 + 44
+        // 82 + 8 + 44 × 3 + 8 × 2 + 16 + 44 + 8 + 44, added up: older
+        // compilers give up on the sum.
+        let roomy: CGFloat = 350
         let compact = overviewColumnHeight < roomy
         let side: CGFloat = compact ? 38 : 44
         let spacing: CGFloat = compact ? 5 : 8
@@ -652,6 +654,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
             // Its own card: one destination, not a group.
             siteSettingsRow
                 .liftCard(scheme)
+
+            // The buttons of the installed browser extensions (iOS 18.4+).
+            if WebExtensions.isSupported, !WebExtensionStore.shared.extensions.isEmpty {
+                AnyView(WebExtensionMenuRows(model: model, scheme: scheme) {
+                    withAnimation(motion) { model.collapseMenu() }
+                })
+            }
 
             if !BrowserVPN.shared.usableProfiles.isEmpty {
                 AnyView(VStack(spacing: 0) {
@@ -2125,6 +2134,84 @@ private struct ActiveDownloadCount: View {
                 .zenFont(13, weight: .semibold, design: .rounded)
                 .foregroundStyle(Color.primary.opacity(0.6))
                 .monospacedDigit()
+        }
+    }
+}
+
+/// The ☰ menu's card of extension buttons: one row per loaded extension
+/// with a button (`action` in its manifest), its badge on the right. A tap
+/// opens its popup or runs it on this page. Nothing shows before iOS 18.4.
+private struct WebExtensionMenuRows: View {
+    let model: MiniBrowserModel
+    let scheme: ColorScheme
+    let collapse: () -> Void
+
+    var body: some View {
+        if #available(iOS 18.4, *) {
+            rows(WebExtensionHost.shared)
+        }
+    }
+
+    @available(iOS 18.4, *)
+    @ViewBuilder
+    private func rows(_ host: WebExtensionHost) -> some View {
+        let items = host.menuItems(for: model)
+        if !items.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    if item.id != items.first?.id {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(height: 0.5)
+                            .padding(.leading, 36)
+                    }
+                    Button {
+                        collapse()
+                        // After the menu has folded away, so a popup sheet
+                        // isn't presented over a closing menu.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(250))
+                            host.performAction(item.id, on: model)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Group {
+                                if let icon = item.icon {
+                                    Image(uiImage: icon)
+                                        .resizable()
+                                        .scaledToFit()
+                                } else {
+                                    Image(systemName: "puzzlepiece.extension")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(Color.primary)
+                                }
+                            }
+                            .frame(width: 24, height: 24)
+                            // The row's text names it; the icon adds nothing to read.
+                            .accessibilityHidden(true)
+                            Text(verbatim: item.title)
+                                .zenFont(16, weight: .medium, design: .rounded)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            if !item.badge.isEmpty {
+                                Text(verbatim: item.badge)
+                                    .zenFont(12, weight: .semibold, design: .rounded)
+                                    .foregroundStyle(Color.primary.opacity(0.7))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.1)))
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(CardPressStyle())
+                    .disabled(!item.isEnabled)
+                }
+            }
+            .padding(.horizontal, 14)
+            .liftCard(scheme)
         }
     }
 }
