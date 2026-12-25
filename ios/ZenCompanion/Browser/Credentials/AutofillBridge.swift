@@ -112,20 +112,37 @@ enum AutofillBridge {
       }
 
       var lastUser = '';
+      var userTouched = false;
+      var initialFocused = document.activeElement;
+      if (initialFocused === document || initialFocused === document.body || initialFocused === document.documentElement) {
+        initialFocused = null;
+      }
       function reportFocus(field) {
         if (!field || field === document || field === document.body || field === document.documentElement) return;
         var login = loginKind(field);
         handler.postMessage({ op: 'focus', login: login, contact: login ? null : contactKind(field) });
       }
       document.addEventListener('focusin', function (event) {
+        if (!userTouched) initialFocused = event.target;
+        else initialFocused = null;
         reportFocus(event.target);
       }, true);
       document.addEventListener('touchstart', function (event) {
+        userTouched = true;
         if (event.target && event.target === document.activeElement) {
-          reportFocus(event.target);
+          var field = event.target;
+          if (initialFocused && field === initialFocused && loginKind(field)) {
+            initialFocused = null;
+            try {
+              field.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
+              field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+            } catch (e) {}
+          }
+          reportFocus(field);
         }
       }, { capture: true, passive: true });
       document.addEventListener('focusout', function () {
+        initialFocused = null;
         handler.postMessage({ op: 'focus', login: null, contact: null });
       }, true);
       reportFocus(document.activeElement);
