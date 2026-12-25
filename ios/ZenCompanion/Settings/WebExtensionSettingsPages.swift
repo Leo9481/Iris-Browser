@@ -59,6 +59,30 @@ private struct WebExtensionList: View {
                 }
             }
 
+            // Only extensions that are on: one that is off has nothing to
+            // show in the menu. Its pin is kept for when it's back on.
+            let pinnable = store.extensions.filter(\.enabled)
+            if !pinnable.isEmpty {
+                SettingsSection(title: "Pinned in the menu", scheme: scheme) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(spacing: 0) {
+                            ForEach(pinnable) { item in
+                                if item.id != pinnable.first?.id {
+                                    SettingsHairline(scheme: scheme)
+                                }
+                                PinToggleRow(id: item.id, name: item.name, scheme: scheme)
+                            }
+                        }
+                        .liftCard(scheme)
+                        Text("Pinned extensions sit in a row at the bottom of the page menu. The rest are one tap away under the puzzle-piece button there.")
+                            .zenFont(12, design: .rounded)
+                            .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                            .padding(.horizontal, 4)
+                    }
+                }
+                .settingsAnchor("pinned_extensions")
+            }
+
             SettingsSection(title: "Add", scheme: scheme) {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
@@ -89,6 +113,7 @@ private struct WebExtensionList: View {
                         SettingsRow(title: "Add from Files", systemImage: "doc.badge.plus", scheme: scheme) {
                             if working { ProgressView() }
                         }
+                        .settingsAnchor("add_extension")
                     }
                     .buttonStyle(PressedButtonStyle())
                     .disabled(working)
@@ -101,6 +126,7 @@ private struct WebExtensionList: View {
                         SettingsRow(title: "Safari extensions from App Store apps", systemImage: "app.badge", scheme: scheme) {
                             SettingsChevron(scheme: scheme)
                         }
+                        .settingsAnchor("app_store_extensions")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }
@@ -224,6 +250,29 @@ private struct AppStoreExtensionGuide: View {
 
 /// One extension in the list: its name and version, its switch, and a way
 /// in to its page.
+/// One extension's pin switch, in the list of what the menu's row shows.
+private struct PinToggleRow: View {
+    let id: UUID
+    let name: String
+    let scheme: ColorScheme
+
+    var body: some View {
+        let pins = PinnedExtensions.shared
+        Toggle(isOn: Binding(get: { pins.isPinned(id) }, set: { pins.setPinned($0, for: id) })) {
+            HStack(spacing: 12) {
+                IrisIconBadge(systemName: "pin", isOn: pins.isPinned(id))
+                Text(verbatim: name)
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme))
+                    .lineLimit(2)
+            }
+        }
+        .tint(Palette.accent(scheme))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 54)
+    }
+}
+
 @available(iOS 18.4, *)
 private struct WebExtensionRow: View {
     let item: InstalledWebExtension
@@ -327,6 +376,18 @@ private struct WebExtensionDetailPage: View {
                         set: { store.setEnabled($0, for: id) }
                     )
                 )
+                if store.item(id)?.enabled == true {
+                    SettingsHairline(scheme: scheme)
+                    SettingsToggleRow(
+                        title: "Pinned in the menu",
+                        systemImage: "pin",
+                        scheme: scheme,
+                        isOn: Binding(
+                            get: { PinnedExtensions.shared.isPinned(id) },
+                            set: { PinnedExtensions.shared.setPinned($0, for: id) }
+                        )
+                    )
+                }
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
                     title: "Run in private tabs",
@@ -409,7 +470,7 @@ private struct WebExtensionDetailPage: View {
                 ) {
                     Button("Remove", role: .destructive) { store.remove(id) }
                 } message: {
-                    Text("The extension and its files are removed from Z-Browser.")
+                    Text("The extension and its files are removed from Iris.")
                 }
             }
             .liftCard(scheme)
@@ -626,7 +687,7 @@ struct WebExtensionReviewView: View {
                 if !draft.compatibility.isEmpty {
                     SettingsSection(title: "May not work here", scheme: scheme) {
                         WebExtensionLines(lines: draft.compatibility.shown(), empty: "", scheme: scheme)
-                        Text("WebKit, the engine Z-Browser uses, doesn\u{2019}t support these, so the parts of the extension that need them won\u{2019}t work. You can still install it.")
+                        Text("WebKit, the engine Iris uses, doesn\u{2019}t support these, so the parts of the extension that need them won\u{2019}t work. You can still install it.")
                             .zenFont(13, design: .rounded)
                             .foregroundStyle(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)

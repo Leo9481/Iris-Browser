@@ -403,8 +403,8 @@ final class BrowserBackup {
 
         var errorDescription: String? {
             switch self {
-            case .notABackup: String(localized: "That file isn\u{2019}t a Z-Browser backup.")
-            case .tooNew: String(localized: "That backup comes from a newer Z-Browser. Update the app first.")
+            case .notABackup: String(localized: "That file isn\u{2019}t an Iris backup.")
+            case .tooNew: String(localized: "That backup comes from a newer Iris. Update the app first.")
             case .unreadable: String(localized: "Couldn\u{2019}t read that file.")
             case .noFolder: String(localized: "The backup folder can\u{2019}t be reached. Pick it again.")
             }
@@ -416,16 +416,28 @@ final class BrowserBackup {
     private static func removeLeftoverExports() {
         let folder = FileManager.default.temporaryDirectory
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names where name.hasPrefix("Z-Browser-backup-") && name.hasSuffix(".json") {
+        for name in names where backupDate(of: name) != nil {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
+    }
+
+    /// Backup file names, the current one first. Files from before the
+    /// rename keep counting as backups.
+    nonisolated static let namePrefixes = ["Iris-backup-", "Z-Browser-backup-"]
+
+    /// The date part of a backup's file name, or nil for any other file.
+    nonisolated static func backupDate(of name: String) -> String? {
+        guard name.hasSuffix(".json"),
+              let prefix = namePrefixes.first(where: { name.hasPrefix($0) })
+        else { return nil }
+        return String(name.dropFirst(prefix.count))
     }
 
     nonisolated static func fileName(for date: Date) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd"
-        return "Z-Browser-backup-\(format.string(from: date)).json"
+        return "Iris-backup-\(format.string(from: date)).json"
     }
 
     // MARK: - Export and import by hand
@@ -642,8 +654,9 @@ final class BrowserBackup {
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let backups = names
-            .filter { $0.hasPrefix("Z-Browser-backup-") && $0.hasSuffix(".json") }
-            .sorted(by: >)
+            .filter { backupDate(of: $0) != nil }
+            // Newest first by date, whichever name the file has.
+            .sorted { (backupDate(of: $0) ?? "") > (backupDate(of: $1) ?? "") }
         for old in backups.dropFirst(keptBackups) {
             let url = folder.appendingPathComponent(old)
             NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: nil) { target in

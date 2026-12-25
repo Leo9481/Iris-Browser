@@ -133,7 +133,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
         reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.26)
     }
 
-    private var menuOpen: Bool { model.menuExpanded }
+    /// Never over the tab overview: a tap on ☰ that lands as the overview
+    /// opens would otherwise leave the menu on top of it.
+    private var menuOpen: Bool { model.menuExpanded && !overviewShown }
 
     /// The kind the next save will use: the setting, unless this account cannot
     /// write normal tabs.
@@ -143,15 +145,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
             if menuOpen {
                 // Its full height when the screen has room; otherwise it
                 // stops short of the status bar and scrolls.
-                ViewThatFits(in: .vertical) {
-                    menuPanel
-                    ScrollView {
+                VStack(spacing: 0) {
+                    ViewThatFits(in: .vertical) {
                         menuPanel
+                        ScrollView {
+                            menuPanel
+                        }
+                        .scrollIndicators(.hidden)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.immediately)
+                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollDismissesKeyboard(.immediately)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    // Below the scrolling part, so it never scrolls away.
+                    if !model.menuSiteSettings {
+                        extensionBar
+                    }
                 }
                     .frame(maxWidth: .infinity)
                     .floatingGlassPanel(cornerRadius: 26)
@@ -199,6 +207,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
                 if !addressEditing, !sideways {
                     overviewRow
+                        // Hidden, it keeps only the bar's height: its full
+                        // height would push the menu up off the bar.
+                        .frame(height: overviewShown ? nil : MiniBrowserChromeMetrics.navBarHeight, alignment: .bottom)
                         .opacity(overviewShown ? 1 : 0)
                         .allowsHitTesting(overviewShown)
                         .accessibilityHidden(!overviewShown)
@@ -338,7 +349,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Safari's [Private | N Tabs]. The selected side sits on a lighter pill.
     private var sectionSwitch: some View {
         HStack(spacing: 2) {
-            sectionSide(title: "Private", selected: pages.showsPrivate) { onSwitchSection(true) }
+            sectionSide(title: "Private", selected: pages.showsPrivate, isPrivate: true) { onSwitchSection(true) }
             sectionSide(
                 title: "\(pages.normalPageCount) Tabs",
                 selected: !pages.showsPrivate
@@ -361,7 +372,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         let spacing: CGFloat = compact ? 5 : 8
         return VStack(spacing: spacing) {
             VStack(spacing: 2) {
-                sectionSide(title: "Private", selected: pages.showsPrivate, stacked: true) { onSwitchSection(true) }
+                sectionSide(title: "Private", selected: pages.showsPrivate, stacked: true, isPrivate: true) { onSwitchSection(true) }
                 sectionSide(
                     title: "\(pages.normalPageCount) Tabs",
                     selected: !pages.showsPrivate,
@@ -398,6 +409,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         title: LocalizedStringKey,
         selected: Bool,
         stacked: Bool = false,
+        isPrivate: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -412,7 +424,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 .background {
                     if selected {
                         Capsule(style: .continuous)
-                            .fill(ink.opacity(0.13))
+                            .fill(sectionFill(isPrivate: isPrivate))
                     }
                 }
                 .contentShape(Capsule())
@@ -420,6 +432,20 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
         .buttonStyle(GlassPressStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The selected side of Private | Tabs: the accent's soft fill, a cooler
+    /// indigo for Private. Classic keeps the grey.
+    private func sectionFill(isPrivate: Bool) -> Color {
+        if Palette.theme.isClassic { return ink.opacity(0.13) }
+        return isPrivate
+            ? IrisIconBadge.indigo.opacity(scheme == .dark ? 0.30 : 0.16)
+            : Palette.accentSoft(scheme)
+    }
+
+    /// The menu's switches: the theme's accent, Classic's ink.
+    private var switchTint: Color {
+        Palette.theme.isClassic ? ink : Palette.accent(scheme)
     }
 
     private var overviewButtons: some View {
@@ -482,8 +508,16 @@ struct MiniBrowserChrome<NavBar: View>: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: glyphSize, weight: .semibold))
-                .foregroundStyle(ink)
+                .foregroundStyle(Palette.theme.isClassic ? ink : .white)
                 .frame(width: side, height: side)
+                // The main action: the accent running into the second accent.
+                .background {
+                    if !Palette.theme.isClassic {
+                        Circle()
+                            .fill(Palette.ctaFill(scheme))
+                            .shadow(color: Palette.glow(scheme), radius: 8, y: 3)
+                    }
+                }
                 .contentShape(Circle())
                 .hoverEffect(.highlight)
         } primaryAction: {
@@ -496,6 +530,18 @@ struct MiniBrowserChrome<NavBar: View>: View {
     }
 
     // MARK: - Expanded menu
+
+    /// The pinned extensions' row at the foot of the menu (iOS 18.4+).
+    @ViewBuilder
+    private var extensionBar: some View {
+        if WebExtensions.isSupported, !WebExtensionStore.shared.extensions.isEmpty {
+            if #available(iOS 18.4, *) {
+                PinnedExtensionsBar(model: model, host: .shared) {
+                    withAnimation(motion) { model.collapseMenu() }
+                }
+            }
+        }
+    }
 
     /// The open menu: one glass panel with two pages. Site Settings is the
     /// second one, so opening the site's switches never stacks a sheet on top
@@ -574,23 +620,23 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 blockingCard
             }
 
-            // Translate and dark mode: the page's look, as switches.
-            if MiniBrowserModel.canTranslate || WebsiteDarkMode.isAvailable {
-                VStack(spacing: 0) {
-                    if MiniBrowserModel.canTranslate {
-                        translateRow
-                    }
-                    if WebsiteDarkMode.isAvailable {
-                        if MiniBrowserModel.canTranslate { rowDivider }
-                        darkModeRows
-                    }
-                }
-                .padding(.horizontal, 14)
-                .liftCard(scheme)
+            // The four things reached for most, as tiles: translate and dark
+            // mode switch on and off in place, Reader and Copy link act.
+            quickTiles
+            if let note = translationNote {
+                Text(verbatim: note)
+                    .zenFont(13, design: .rounded)
+                    .foregroundStyle(Color.primary.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
             }
 
-            // The camera: ring light and back flash. Then the site's own
-            // keeping: a private page's sign-in, or a page's history.
+            // Four groups, the rarest at the top. The page's own controls
+            // sit last, nearest the thumb.
+            IrisSectionLabel(title: "Capture & calls")
+                .padding(.top, 4)
+
             // The big cards are AnyView: nested whole, the menu's view type
             // got so deep that resolving it ran out of stack and crashed.
             AnyView(VStack(spacing: 0) {
@@ -610,37 +656,15 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 } onStop: {
                     ScreenRecording.shared.stop { [model] in model.showNotice($0, symbol: "record.circle") }
                 }
-                rowDivider
-                if model.isPrivate {
-                    PrivateSignInRow(model: model, ink: ink)
-                } else {
-                    HistoryAutoDeleteRow(host: model.blockingHost, ink: ink)
-                }
             }
             .padding(.horizontal, 14)
             .liftCard(scheme))
 
-            // The page tools, grouped into one card. The rows keep their
-            // dividers inside it, so the card reads as a list rather than
-            // four chips.
+            IrisSectionLabel(title: "Links & files")
+                .padding(.top, 4)
+
             AnyView(VStack(spacing: 0) {
-                if pages.keepsOnlyChosenPages {
-                    keepRow
-                    rowDivider
-                }
-                copyRow
-                rowDivider
-                readerRow
-                rowDivider
-                desktopRow
-                rowDivider
                 appLinksRow
-                rowDivider
-                zoomRow
-                rowDivider
-                historyRow
-                rowDivider
-                forgetSiteRow
                 rowDivider
                 downloadsRow
                 rowDivider
@@ -651,16 +675,44 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .padding(.horizontal, 14)
             .liftCard(scheme))
 
-            // Its own card: one destination, not a group.
-            siteSettingsRow
-                .liftCard(scheme)
+            IrisSectionLabel(title: "Site & history")
+                .padding(.top, 4)
 
-            // The buttons of the installed browser extensions (iOS 18.4+).
-            if WebExtensions.isSupported, !WebExtensionStore.shared.extensions.isEmpty {
-                AnyView(WebExtensionMenuRows(model: model, scheme: scheme) {
-                    withAnimation(motion) { model.collapseMenu() }
-                })
+            // What the browser keeps of this site, and its settings.
+            AnyView(VStack(spacing: 0) {
+                if model.isPrivate {
+                    PrivateSignInRow(model: model, ink: ink)
+                } else {
+                    HistoryAutoDeleteRow(host: model.blockingHost, ink: ink)
+                }
+                rowDivider
+                historyRow
+                rowDivider
+                forgetSiteRow
+                rowDivider
+                // The row pads itself for a card of its own.
+                siteSettingsRow
+                    .padding(.horizontal, -14)
             }
+            .padding(.horizontal, 14)
+            .liftCard(scheme))
+
+            IrisSectionLabel(title: "This page")
+                .padding(.top, 4)
+
+            AnyView(VStack(spacing: 0) {
+                if pages.keepsOnlyChosenPages {
+                    keepRow
+                    rowDivider
+                }
+                // With dark mode on: the same switch for this site.
+                darkModeRows
+                desktopRow
+                rowDivider
+                zoomRow
+            }
+            .padding(.horizontal, 14)
+            .liftCard(scheme))
 
             if !BrowserVPN.shared.usableProfiles.isEmpty {
                 AnyView(VStack(spacing: 0) {
@@ -807,9 +859,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Task { _ = await pages.capture(page) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: kept ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: kept ? "bookmark.fill" : "bookmark")
                 Text(kept ? "browser.kept" : "browser.keep_page")
                     .zenFont(16, weight: .medium, design: .rounded)
                 Spacer(minLength: 0)
@@ -826,70 +876,122 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .disabled(page.map(pages.canKeep) != true)
     }
 
-    private var copyRow: some View {
-        Button {
-            guard model.copyCurrentLink() else { return }
-            copyGeneration += 1
-            copied = true
-            let generation = copyGeneration
-            Task {
-                try? await Task.sleep(for: .seconds(1.6))
-                guard generation == copyGeneration else { return }
-                copied = false
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: copied ? "checkmark" : "link")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(copied ? ink : Color.primary)
-                Text(copied ? "browser.copied" : "browser.copy_link")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .foregroundStyle(copied ? ink : Color.primary)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    private func copyLink() {
+        guard model.copyCurrentLink() else { return }
+        copyGeneration += 1
+        copied = true
+        let generation = copyGeneration
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard generation == copyGeneration else { return }
+            copied = false
         }
-        .buttonStyle(CardPressStyle())
-        .disabled(model.effectiveURL == nil)
     }
 
-    /// Translates the page into the reader's language on the device, in place.
-    /// Off puts the original text back.
-    private var translateRow: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "translate")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Translate page")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                if let note = translationNote {
-                    Text(verbatim: note)
-                        .zenFont(13, design: .rounded)
-                        .foregroundStyle(Color.primary.opacity(0.6))
-                        .fixedSize(horizontal: false, vertical: true)
+    // MARK: Quick tiles
+
+    /// Translate, Dark mode, Reader and Copy link, side by side. A tile
+    /// that is on takes the accent's soft fill and a thin accent edge.
+    private var quickTiles: some View {
+        // Dark mode is stored outside the model; this redraws the tile.
+        let _ = model.darkModeGeneration
+        let hasPage = model.effectiveURL != nil
+        return HStack(spacing: 8) {
+            if MiniBrowserModel.canTranslate {
+                quickTile(
+                    systemName: "translate",
+                    title: "Translate",
+                    isOn: model.isTranslationOn,
+                    busy: model.translation == .working,
+                    enabled: hasPage,
+                    isToggle: true
+                ) {
+                    model.toggleTranslation()
                 }
             }
-            Spacer(minLength: 8)
-            if model.translation == .working {
-                ProgressView()
-                    .controlSize(.small)
+            if WebsiteDarkMode.isAvailable {
+                quickTile(
+                    systemName: WebsiteDarkMode.isEnabled ? "moon.fill" : "moon",
+                    title: "Dark mode",
+                    isOn: WebsiteDarkMode.isEnabled,
+                    isToggle: true
+                ) {
+                    WebsiteDarkMode.isEnabled.toggle()
+                    for page in pages.allPages { page.model.applyWebsiteDarkMode() }
+                    model.darkModeGeneration += 1
+                }
+                .accessibilityHint(Text("Dark mode for websites"))
             }
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { model.isTranslationOn },
-                    set: { _ in model.toggleTranslation() }
-                )
-            )
-            .labelsHidden()
-            .tint(ink)
+            quickTile(
+                systemName: "doc.plaintext",
+                title: "browser.reader",
+                isOn: model.readerArticle != nil,
+                busy: model.readerLoading,
+                enabled: hasPage && !model.readerLoading
+            ) {
+                model.toggleReader()
+                withAnimation(motion) { model.collapseMenu() }
+            }
+            quickTile(
+                systemName: copied ? "checkmark" : "link",
+                title: copied ? "browser.copied" : "browser.copy_link",
+                isOn: copied,
+                enabled: hasPage
+            ) {
+                copyLink()
+            }
         }
-        .foregroundStyle(Color.primary)
-        .frame(minHeight: 44)
-        .disabled(model.effectiveURL == nil)
+    }
+
+    private func quickTile(
+        systemName: String,
+        title: LocalizedStringKey,
+        isOn: Bool,
+        busy: Bool = false,
+        enabled: Bool = true,
+        isToggle: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        let classic = Palette.theme.isClassic
+        let shape = RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
+        let onColor = classic ? ink : Palette.accent(scheme)
+        return Button(action: action) {
+            VStack(spacing: 6) {
+                Group {
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: systemName)
+                            .font(.system(size: 20, weight: .semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                }
+                .frame(height: 24)
+                Text(title)
+                    .zenFont(11, weight: .semibold, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(isOn ? onColor : ink.opacity(0.85))
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+            .background(
+                isOn ? (classic ? ink.opacity(0.13) : Palette.accentSoft(scheme)) : Palette.lift(scheme),
+                in: shape
+            )
+            .overlay {
+                if isOn {
+                    shape.strokeBorder(onColor.opacity(0.45), lineWidth: 1)
+                }
+            }
+            .glassRim(cornerRadius: tileRadius)
+            .animation(.easeOut(duration: 0.18), value: isOn)
+        }
+        .buttonStyle(CardPressStyle())
+        .disabled(!enabled)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(isToggle ? .isToggle : [])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private var translationNote: String? {
@@ -906,37 +1008,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
         // The setting is stored outside the model; this redraws the rows
         // when it changes.
         let _ = model.darkModeGeneration
-        HStack(spacing: 12) {
-            Image(systemName: "moon")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            Text("Dark mode for websites")
-                .zenFont(16, weight: .medium, design: .rounded)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { WebsiteDarkMode.isEnabled },
-                    set: { on in
-                        WebsiteDarkMode.isEnabled = on
-                        for page in pages.allPages { page.model.applyWebsiteDarkMode() }
-                        model.darkModeGeneration += 1
-                    }
-                )
-            )
-            .labelsHidden()
-            .tint(ink)
-        }
-        .foregroundStyle(Color.primary)
-        .frame(minHeight: 44)
-
-        if WebsiteDarkMode.isEnabled, let host = model.blockingHost {
-            rowDivider
+        if WebsiteDarkMode.isAvailable, WebsiteDarkMode.isEnabled, let host = model.blockingHost {
             HStack(spacing: 12) {
-                Image(systemName: "globe")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "globe")
                 Text("On for \(MiniBrowserTopBar.domain(of: model.effectiveURL))")
                     .zenFont(16, weight: .medium, design: .rounded)
                     .lineLimit(1)
@@ -953,10 +1027,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     )
                 )
                 .labelsHidden()
-                .tint(ink)
+                .tint(Palette.switchTint(ink: ink))
             }
             .foregroundStyle(Color.primary)
             .frame(minHeight: 44)
+            rowDivider
         }
     }
 
@@ -967,9 +1042,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             onOpenHistory()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "clock.arrow.circlepath")
                     .foregroundStyle(Color.primary)
                 Text("history.title")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -990,9 +1063,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             model.offerToForgetSite()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "trash")
                     .foregroundStyle(Color.primary)
                 Text("Forget this site")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1014,9 +1085,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             WebClip.offer(for: model)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "plus.app")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "plus.app")
                     .foregroundStyle(Color.primary)
                 Text("Add to Home Screen")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1037,9 +1106,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             onOpenDownloads()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "arrow.down.circle")
                     .foregroundStyle(Color.primary)
                 Text("Downloads")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1060,9 +1127,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             model.showsPageMedia = true
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "film.stack")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "film.stack")
                     .foregroundStyle(Color.primary)
                 Text("Videos and links")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1083,43 +1148,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     }
 
     /// Lifts the article out of the page. Same shape as the other rows.
-    private var readerRow: some View {
-        Button {
-            model.toggleReader()
-            withAnimation(motion) {
-                model.collapseMenu()
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.plaintext")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("browser.reader")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                if model.readerLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                } else if model.readerArticle != nil {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ink)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
-        .disabled(model.effectiveURL == nil || model.readerLoading)
-    }
-
     private var desktopRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "laptopcomputer")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "laptopcomputer")
             Text("browser.desktop_site")
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(2)
@@ -1132,7 +1163,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 )
             )
             .labelsHidden()
-            .tint(ink)
+            .tint(Palette.switchTint(ink: ink))
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
@@ -1142,16 +1173,14 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// app that claims a link, buttons included (see `AppLinks`).
     private var appLinksRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "arrow.up.forward.app")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "arrow.up.forward.app")
             Text("Open links in apps")
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(2)
             Spacer(minLength: 8)
             Toggle("", isOn: $opensAppLinks)
                 .labelsHidden()
-                .tint(ink)
+                .tint(Palette.switchTint(ink: ink))
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
@@ -1160,9 +1189,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     private var zoomRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "textformat.size")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "textformat.size")
             Text("browser.page_zoom")
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(1)
@@ -1259,9 +1286,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             withAnimation(motion) { model.openSiteSettings() }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "slider.horizontal.3")
                     .foregroundStyle(Color.primary)
                 Text("browser.site_settings")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1308,9 +1333,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: current == nil ? "lock.shield" : "lock.shield.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: current == nil ? "lock.shield" : "lock.shield.fill")
                     .foregroundStyle(Color.primary)
                 Text("VPN")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1338,9 +1361,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private func vpnSkipRow(_ host: String) -> some View {
         let site = BrowserVPN.siteKey(of: host)
         return HStack(spacing: 12) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
+            MenuRowIcon(systemName: "arrow.triangle.branch")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Skip the VPN on this site")
                     .zenFont(16, weight: .medium, design: .rounded)
@@ -1359,7 +1380,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 }
             ))
             .labelsHidden()
-            .tint(ink)
+            .tint(Palette.switchTint(ink: ink))
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
@@ -1374,9 +1395,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     private var rowDivider: some View {
         Rectangle()
-            .fill(Color.primary.opacity(0.08))
-            .frame(height: 0.5)
-            .padding(.leading, 36)
+            .fill(Palette.theme.isClassic ? Color.primary.opacity(0.08) : Palette.separator(scheme))
+            .frame(height: Palette.theme.isClassic ? 0.5 : 0.75)
+            .padding(.leading, Palette.theme.isClassic ? 36 : 40)
     }
 }
 
@@ -2134,84 +2155,6 @@ private struct ActiveDownloadCount: View {
                 .zenFont(13, weight: .semibold, design: .rounded)
                 .foregroundStyle(Color.primary.opacity(0.6))
                 .monospacedDigit()
-        }
-    }
-}
-
-/// The ☰ menu's card of extension buttons: one row per loaded extension
-/// with a button (`action` in its manifest), its badge on the right. A tap
-/// opens its popup or runs it on this page. Nothing shows before iOS 18.4.
-private struct WebExtensionMenuRows: View {
-    let model: MiniBrowserModel
-    let scheme: ColorScheme
-    let collapse: () -> Void
-
-    var body: some View {
-        if #available(iOS 18.4, *) {
-            rows(WebExtensionHost.shared)
-        }
-    }
-
-    @available(iOS 18.4, *)
-    @ViewBuilder
-    private func rows(_ host: WebExtensionHost) -> some View {
-        let items = host.menuItems(for: model)
-        if !items.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(items) { item in
-                    if item.id != items.first?.id {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.08))
-                            .frame(height: 0.5)
-                            .padding(.leading, 36)
-                    }
-                    Button {
-                        collapse()
-                        // After the menu has folded away, so a popup sheet
-                        // isn't presented over a closing menu.
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(250))
-                            host.performAction(item.id, on: model)
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Group {
-                                if let icon = item.icon {
-                                    Image(uiImage: icon)
-                                        .resizable()
-                                        .scaledToFit()
-                                } else {
-                                    Image(systemName: "puzzlepiece.extension")
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(Color.primary)
-                                }
-                            }
-                            .frame(width: 24, height: 24)
-                            // The row's text names it; the icon adds nothing to read.
-                            .accessibilityHidden(true)
-                            Text(verbatim: item.title)
-                                .zenFont(16, weight: .medium, design: .rounded)
-                                .foregroundStyle(Color.primary)
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            if !item.badge.isEmpty {
-                                Text(verbatim: item.badge)
-                                    .zenFont(12, weight: .semibold, design: .rounded)
-                                    .foregroundStyle(Color.primary.opacity(0.7))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.primary.opacity(0.1)))
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(CardPressStyle())
-                    .disabled(!item.isEnabled)
-                }
-            }
-            .padding(.horizontal, 14)
-            .liftCard(scheme)
         }
     }
 }

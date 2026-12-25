@@ -862,13 +862,17 @@ struct OpenPagesOverview: View {
     /// status bar's strip, which is no part of a card, lets the page's own
     /// show through as the grid goes.
     private var backdrop: some View {
-        VStack(spacing: 0) {
-            Palette.background(scheme)
-                .frame(height: topInset)
-                .opacity(Double(reveal))
-            Palette.background(scheme)
-                .opacity(expandingCardID == nil ? Double(reveal) : 1)
-        }
+        // One background, the theme's glows included, faded in two parts.
+        IrisBackground()
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                        .frame(height: topInset)
+                        .opacity(Double(reveal))
+                    Color.black
+                        .opacity(expandingCardID == nil ? Double(reveal) : 1)
+                }
+            }
         // Nothing reaches the browser underneath.
         .contentShape(Rectangle())
         .onTapGesture {}
@@ -1211,8 +1215,16 @@ private struct OpenPageCard<Menu: View>: View {
             .clipShape(CardOutline(radius: radius, expansion: expansion))
             .overlay {
                 if isCurrent {
+                    // The page on screen: the theme's accent (Classic's ink).
                     shape
-                        .strokeBorder(Palette.ink(scheme).opacity(0.85), lineWidth: 2.5)
+                        .strokeBorder(
+                            Palette.theme.isClassic ? Palette.ink(scheme).opacity(0.85) : Palette.accent(scheme),
+                            lineWidth: 2.5
+                        )
+                        .allowsHitTesting(false)
+                } else if !Palette.theme.isClassic && !isExpanding {
+                    shape
+                        .strokeBorder(Palette.tokens(scheme).rim, lineWidth: 0.75)
                         .allowsHitTesting(false)
                 } else if scheme == .dark && !isExpanding {
                     // Dark: the shadow is lost on the background, so a faint

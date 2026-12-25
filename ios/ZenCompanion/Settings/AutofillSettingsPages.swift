@@ -20,19 +20,19 @@ struct AutofillSettingsPage: View {
         SettingsSubpage(title: "Autofill", scheme: scheme) {
             if !DeviceOwner.hasPasscode {
                 if ZBrowserCode.shared.isSet {
-                    Label("This iPhone has no passcode: saved passwords are locked by the Z-Browser code alone, and passkeys are off. Set a passcode for both.", systemImage: "exclamationmark.triangle")
+                    Label("This iPhone has no passcode: saved passwords are locked by the Iris code alone, and passkeys are off. Set a passcode for both.", systemImage: "exclamationmark.triangle")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Label("This iPhone has no passcode. Set a Z-Browser code to keep saved passwords; passkeys need a passcode.", systemImage: "exclamationmark.triangle")
+                    Label("This iPhone has no passcode. Set an Iris code to keep saved passwords; passkeys need a passcode.", systemImage: "exclamationmark.triangle")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     NavigationLink {
                         ZBrowserCodeSettingsPage(scheme: scheme)
                     } label: {
-                        SettingsRow(title: "Set a Z-Browser code", systemImage: "lock.rectangle", scheme: scheme) {
+                        SettingsRow(title: "Set an Iris code", systemImage: "lock.rectangle", scheme: scheme) {
                             SettingsChevron(scheme: scheme)
                         }
                     }
@@ -53,12 +53,13 @@ struct AutofillSettingsPage: View {
         SettingsSection(title: "Passkeys", scheme: scheme) {
             VStack(spacing: 0) {
                 SettingsToggleRow(
-                    title: "Use Z-Browser passkeys",
+                    title: "Use Iris passkeys",
                     systemImage: "person.badge.key",
                     scheme: scheme,
                     subtitle: "Sites can save and use passkeys here",
                     isOn: $settings.passkeysEnabled
                 )
+                .settingsAnchor("use_passkeys")
                 if settings.passkeysEnabled {
                     SettingsHairline(scheme: scheme)
                     SettingsRow(title: "Store new passkeys in", systemImage: "internaldrive", scheme: scheme) {
@@ -78,6 +79,7 @@ struct AutofillSettingsPage: View {
                             SettingsMenuValue(text: settings.passkeyStorage.title, scheme: scheme)
                         }
                     }
+                    .settingsAnchor("passkey_storage")
                 }
                 SettingsHairline(scheme: scheme)
                 NavigationLink {
@@ -86,6 +88,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved passkeys", systemImage: "key", scheme: scheme) {
                         countAndChevron(passkeys.passkeys.count)
                     }
+                    .settingsAnchor("saved_passkeys")
                 }
                 .buttonStyle(PressedButtonStyle())
             }
@@ -94,7 +97,7 @@ struct AutofillSettingsPage: View {
             VStack(alignment: .leading, spacing: 10) {
                 note(
                     title: "Secure Enclave",
-                    text: "The key is made inside the iPhone\u{2019}s security chip and can never leave it: not to Z-Browser, a backup or another phone. The chip itself asks for Face ID or the passcode on every use. A new phone needs new passkeys."
+                    text: "The key is made inside the iPhone\u{2019}s security chip and can never leave it: not to Iris, a backup or another phone. The chip itself asks for Face ID or the passcode on every use. A new phone needs new passkeys."
                 )
                 note(
                     title: "Keychain",
@@ -102,11 +105,11 @@ struct AutofillSettingsPage: View {
                 )
                 note(
                     title: "Both",
-                    text: "Kept on this iPhone only, never in iCloud, and erased if the passcode is removed. A site gets only its own passkeys, checked against the address Z-Browser loaded, so look-alike sites get nothing. Nothing leaves the phone but the signed answer to the site that asked."
+                    text: "Kept on this iPhone only, never in iCloud, and erased if the passcode is removed. A site gets only its own passkeys, checked against the address Iris loaded, so look-alike sites get nothing. Nothing leaves the phone but the signed answer to the site that asked."
                 )
                 note(
-                    title: "Why Z-Browser keeps its own",
-                    text: "iOS lets only browsers Apple approved use the passkeys in Apple Passwords or Proton Pass, and a sideloaded app can\u{2019}t be one. Add a Z-Browser passkey in each account\u{2019}s security settings; your other passkeys keep working elsewhere."
+                    title: "Why Iris keeps its own",
+                    text: "iOS lets only browsers Apple approved use the passkeys in Apple Passwords or Proton Pass, and a sideloaded app can\u{2019}t be one. Add an Iris passkey in each account\u{2019}s security settings; your other passkeys keep working elsewhere."
                 )
             }
             .padding(.horizontal, 4)
@@ -140,6 +143,7 @@ struct AutofillSettingsPage: View {
                         SettingsMenuValue(text: settings.loginMode.title, scheme: scheme)
                     }
                 }
+                .settingsAnchor("sign_in_mode")
                 if settings.loginMode == .hybrid {
                     SettingsHairline(scheme: scheme)
                     SettingsToggleRow(
@@ -149,6 +153,7 @@ struct AutofillSettingsPage: View {
                         subtitle: "For the search in Apple Passwords",
                         isOn: $settings.copySiteName
                     )
+                    .settingsAnchor("copy_site_name")
                 }
                 SettingsHairline(scheme: scheme)
                 NavigationLink {
@@ -157,6 +162,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved usernames", systemImage: "person.crop.circle", scheme: scheme) {
                         countAndChevron(usernames.usernames.count)
                     }
+                    .settingsAnchor("saved_usernames")
                 }
                 .buttonStyle(PressedButtonStyle())
                 SettingsHairline(scheme: scheme)
@@ -166,6 +172,7 @@ struct AutofillSettingsPage: View {
                     SettingsRow(title: "Saved passwords", systemImage: "list.bullet.rectangle", scheme: scheme) {
                         countAndChevron(logins.logins.count)
                     }
+                    .settingsAnchor("saved_passwords")
                 }
                 .buttonStyle(PressedButtonStyle())
                 if settings.loginMode == .hybrid || !toMove.logins.isEmpty {
@@ -181,6 +188,7 @@ struct AutofillSettingsPage: View {
                         ) {
                             countAndChevron(toMove.logins.count)
                         }
+                        .settingsAnchor("logins_to_move")
                     }
                     .buttonStyle(PressedButtonStyle())
                 }
@@ -190,15 +198,15 @@ struct AutofillSettingsPage: View {
             VStack(alignment: .leading, spacing: 10) {
                 note(
                     title: "Hybrid",
-                    text: "Z-Browser keeps only usernames. It fills the username and copies the site\u{2019}s name, so you can paste it in the Passwords search for the password. New sign-ins can wait in To move until you move them to Apple Passwords."
+                    text: "Iris keeps only usernames. It fills the username and copies the site\u{2019}s name, so you can paste it in the Passwords search for the password. New sign-ins can wait in To move until you move them to Apple Passwords."
                 )
                 note(
                     title: "Full",
-                    text: "Z-Browser keeps the password too, in this iPhone\u{2019}s Keychain, never synced, and fills it only after Face ID or the passcode."
+                    text: "Iris keeps the password too, in this iPhone\u{2019}s Keychain, never synced, and fills it only after Face ID or the passcode."
                 )
                 note(
                     title: nil,
-                    text: "Each mode keeps its own list, so switching loses nothing. Off: Z-Browser never asks to save. The Passwords key above the keyboard still opens Apple Passwords or Proton Pass either way."
+                    text: "Each mode keeps its own list, so switching loses nothing. Off: Iris never asks to save. The Passwords key above the keyboard still opens Apple Passwords or Proton Pass either way."
                 )
             }
             .padding(.horizontal, 4)
@@ -207,7 +215,7 @@ struct AutofillSettingsPage: View {
 
     private var modeSubtitle: LocalizedStringKey {
         switch settings.loginMode {
-        case .off: "Z-Browser never asks to save"
+        case .off: "Iris never asks to save"
         case .hybrid: "Usernames here, passwords in Apple Passwords"
         case .full: "Usernames and passwords here"
         }
@@ -225,10 +233,11 @@ struct AutofillSettingsPage: View {
                     systemImage: "person.text.rectangle",
                     scheme: scheme,
                     subtitle: !settings.contactLocked ? nil
-                        : ZBrowserCode.shared.isSet ? "Locked with the Z-Browser code" : "Locked with Face ID"
+                        : ZBrowserCode.shared.isSet ? "Locked with the Iris code" : "Locked with Face ID"
                 ) {
                     SettingsChevron(scheme: scheme)
                 }
+                .settingsAnchor("contact_info")
             }
             .buttonStyle(PressedButtonStyle())
             .liftCard(scheme)
@@ -324,7 +333,7 @@ private struct PasskeyListPage: View {
         SettingsSubpage(title: "Saved passkeys", scheme: scheme) {
             UnlockGate(scheme: scheme, reason: String(localized: "Show your passkeys")) {
                 if store.passkeys.isEmpty {
-                    Text("No passkeys yet. When a site offers to create one, Z-Browser saves it here.")
+                    Text("No passkeys yet. When a site offers to create one, Iris saves it here.")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -411,7 +420,7 @@ private struct LoginListPage: View {
         SettingsSubpage(title: "Saved passwords", scheme: scheme) {
             UnlockGate(scheme: scheme, reason: String(localized: "Show your saved passwords")) {
                 if store.logins.isEmpty {
-                    Text("No saved passwords. With Sign-ins set to Full, Z-Browser offers to save one when you sign in.")
+                    Text("No saved passwords. With Sign-ins set to Full, Iris offers to save one when you sign in.")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -778,7 +787,7 @@ private struct UsernameListPage: View {
         SettingsSubpage(title: "Saved usernames", scheme: scheme) {
             UnlockGate(scheme: scheme, reason: String(localized: "Show your saved usernames"), required: settings.usernameAuth) {
                 if store.usernames.isEmpty {
-                    Text("No usernames yet. In Hybrid mode, Z-Browser offers to save one when you sign in.")
+                    Text("No usernames yet. In Hybrid mode, Iris offers to save one when you sign in.")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -899,7 +908,7 @@ private struct ToMovePage: View {
         SettingsSubpage(title: "To move", scheme: scheme) {
             UnlockGate(scheme: scheme, reason: String(localized: "Show the logins to move")) {
                 if store.logins.isEmpty {
-                    Text("Nothing to move. When Z-Browser offers to save a username, \u{201C}Keep for export\u{201D} keeps the whole login here until you move it to Apple Passwords.")
+                    Text("Nothing to move. When Iris offers to save a username, \u{201C}Keep for export\u{201D} keeps the whole login here until you move it to Apple Passwords.")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -940,7 +949,7 @@ private struct ToMovePage: View {
             Button("Clear the list", role: .destructive) { store.deleteAll() }
             Button("common.cancel", role: .cancel) {}
         } message: {
-            Text("Do it once the logins are in Apple Passwords: Z-Browser keeps no other copy of their passwords.")
+            Text("Do it once the logins are in Apple Passwords: Iris keeps no other copy of their passwords.")
         }
     }
 }
@@ -971,6 +980,7 @@ private struct ImportLoginsButton: View {
                 ) {
                     if reading { ProgressView() }
                 }
+                .settingsAnchor("import_csv")
             }
             .buttonStyle(PressedButtonStyle())
             .disabled(reading)
@@ -1049,6 +1059,7 @@ private struct ExportLoginsButton: View {
                     ) {
                         if exporting { ProgressView() }
                     }
+                    .settingsAnchor("export_logins")
                 }
                 .buttonStyle(PressedButtonStyle())
                 .disabled(exporting)

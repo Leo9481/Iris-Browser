@@ -8,49 +8,49 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         }
       }
@@ -62,49 +62,49 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser"
+            "value": "Iris"
           }
         }
       }
@@ -168,49 +168,49 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser verwendet Face ID, um deine privaten Tabs, Passkeys, gesicherten Passwörter und Kontaktdaten zu entsperren."
+            "value": "Iris verwendet Face ID, um deine privaten Tabs, Passkeys, gesicherten Passwörter und Kontaktdaten zu entsperren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser uses Face ID to unlock your private tabs, passkeys, saved passwords and contact info."
+            "value": "Iris uses Face ID to unlock your private tabs, passkeys, saved passwords and contact info."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser usa Face ID para desbloquear tus pestañas privadas, llaves de acceso, contraseñas guardadas y datos de contacto."
+            "value": "Iris usa Face ID para desbloquear tus pestañas privadas, llaves de acceso, contraseñas guardadas y datos de contacto."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser utilise Face ID pour déverrouiller vos onglets privés, clés d’identification, mots de passe enregistrés et coordonnées."
+            "value": "Iris utilise Face ID pour déverrouiller vos onglets privés, clés d’identification, mots de passe enregistrés et coordonnées."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser usa Face ID per sbloccare le schede private, le passkey, le password salvate e i dati di contatto."
+            "value": "Iris usa Face ID per sbloccare le schede private, le passkey, le password salvate e i dati di contatto."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Z-Browser usa o Face ID para desbloquear suas abas privadas, chaves-senha, senhas salvas e dados de contato."
+            "value": "O Iris usa o Face ID para desbloquear suas abas privadas, chaves-senha, senhas salvas e dados de contato."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser использует Face ID, чтобы разблокировать частные вкладки, ключи входа, сохранённые пароли и контактные данные."
+            "value": "Iris использует Face ID, чтобы разблокировать частные вкладки, ключи входа, сохранённые пароли и контактные данные."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser 使用面容 ID 解锁你的无痕标签页、通行密钥、已存储的密码和联系信息。"
+            "value": "Iris 使用面容 ID 解锁你的无痕标签页、通行密钥、已存储的密码和联系信息。"
           }
         }
       }
@@ -221,49 +221,49 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser lädt das Symbol eines synchronisierten Tabs von dessen eigener Adresse, die ein Gerät in deinem lokalen Netzwerk sein kann."
+            "value": "Iris lädt das Symbol eines synchronisierten Tabs von dessen eigener Adresse, die ein Gerät in deinem lokalen Netzwerk sein kann."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser loads the icon of a synced tab from the tab's own address, which may be a device on your local network."
+            "value": "Iris loads the icon of a synced tab from the tab's own address, which may be a device on your local network."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser carga el icono de una pestaña sincronizada desde su propia dirección, que puede ser un dispositivo de tu red local."
+            "value": "Iris carga el icono de una pestaña sincronizada desde su propia dirección, que puede ser un dispositivo de tu red local."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser charge l’icône d’un onglet synchronisé depuis sa propre adresse, qui peut être un appareil de votre réseau local."
+            "value": "Iris charge l’icône d’un onglet synchronisé depuis sa propre adresse, qui peut être un appareil de votre réseau local."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser carica l’icona di una scheda sincronizzata dal suo stesso indirizzo, che può essere un dispositivo della tua rete locale."
+            "value": "Iris carica l’icona di una scheda sincronizzata dal suo stesso indirizzo, che può essere un dispositivo della tua rete locale."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Z-Browser carrega o ícone de uma aba sincronizada a partir do endereço dela, que pode ser um dispositivo da sua rede local."
+            "value": "O Iris carrega o ícone de uma aba sincronizada a partir do endereço dela, que pode ser um dispositivo da sua rede local."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser загружает значок синхронизированной вкладки по её собственному адресу, которым может быть устройство в вашей локальной сети."
+            "value": "Iris загружает значок синхронизированной вкладки по её собственному адресу, которым может быть устройство в вашей локальной сети."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z-Browser 会从同步标签页自身的地址加载其图标，该地址可能是你本地网络中的设备。"
+            "value": "Iris 会从同步标签页自身的地址加载其图标，该地址可能是你本地网络中的设备。"
           }
         }
       }

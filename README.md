@@ -112,7 +112,7 @@ Z-Browser isn't on the App Store. Releases are unsigned `.ipa` files, so you sig
 To get updates in your sideloading app instead, add this address as a source (repo) in FlareStore or any app that reads AltStore-style sources (see [Or add the Z-Browser source](#or-add-the-z-browser-source)):
 
 ```
-https://github.com/Leo9481/Z-Browser/releases/latest/download/source.json
+https://github.com/Leo9481/Iris-Browser/releases/latest/download/source.json
 ```
 
 The app needs iOS 17 or later. CI builds with Xcode 27.1.
@@ -242,7 +242,7 @@ Don't delete Z-Browser before updating: deleting the app deletes its data.
 Instead of downloading each `.ipa` by hand, add this address as a source (repo) in FlareStore, or in any sideloading app that reads AltStore-style sources:
 
 ```
-https://github.com/Leo9481/Z-Browser/releases/latest/download/source.json
+https://github.com/Leo9481/Iris-Browser/releases/latest/download/source.json
 ```
 
 Z-Browser then shows up in the app's list of sources, and each new release appears there as an update. Sign it with the same two settings as in step 6, and back up first as above.

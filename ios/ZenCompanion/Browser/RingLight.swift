@@ -130,24 +130,20 @@ struct RingLightMenuRows: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "circle.circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
+                MenuRowIcon(systemName: "circle.circle")
                 Text("Ring light")
                     .zenFont(16, weight: .medium, design: .rounded)
                 Spacer(minLength: 8)
                 Toggle("Ring light", isOn: Binding(get: { ring.isOn }, set: { ring.setOn($0) }))
                     .labelsHidden()
-                    .tint(ink)
+                    .tint(Palette.switchTint(ink: ink))
             }
             .foregroundStyle(Color.primary)
             .frame(minHeight: 44)
 
             if ring.isOn {
                 HStack(spacing: 12) {
-                    Image(systemName: "circle.lefthalf.filled")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: "circle.lefthalf.filled", small: true)
                     Text("Opacity")
                         .zenFont(15, weight: .medium, design: .rounded)
                     Spacer(minLength: 8)
@@ -200,7 +196,7 @@ struct RingLightMenuRows: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(width: 24)
                     Slider(value: $ring.thickness, in: RingLight.range)
-                        .tint(ink)
+                        .tint(Palette.switchTint(ink: ink))
                         .accessibilityLabel(Text("Ring thickness"))
                     Button(action: onPopOut) {
                         Image(systemName: "pip.exit")

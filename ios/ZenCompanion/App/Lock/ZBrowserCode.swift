@@ -96,7 +96,7 @@ final class ZBrowserCode {
     func confirmWithContext(_ reason: String) async -> (confirmed: Bool, faceID: LAContext?) {
         if usesFaceID, Self.biometry != .none {
             let context = LAContext()
-            context.localizedFallbackTitle = String(localized: "Use Z-Browser code")
+            context.localizedFallbackTitle = String(localized: "Use Iris code")
             do {
                 if try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) {
                     return (true, context)

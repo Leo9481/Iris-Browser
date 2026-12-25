@@ -211,7 +211,7 @@ struct BrowserDialogPresenter: ViewModifier {
         case .download(let host, _, _):
             Text(verbatim: BrowserDialog.downloadMessage(host: host))
         case .passkeyAccount:
-            Text("Z-Browser has more than one passkey for this site.")
+            Text("Iris has more than one passkey for this site.")
         }
     }
 

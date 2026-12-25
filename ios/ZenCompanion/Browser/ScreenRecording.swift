@@ -238,8 +238,8 @@ final class ScreenRecording {
             return String(localized: "The recording couldn't be saved.")
         }
         return allowed
-            ? String(localized: "Photos couldn't take the recording, so it's in the Files app instead: Z-Browser › \(folder).")
-            : String(localized: "Z-Browser can't add to Photos, so the recording is in the Files app instead: Z-Browser › \(folder).")
+            ? String(localized: "Photos couldn't take the recording, so it's in the Files app instead: Iris › \(folder).")
+            : String(localized: "Iris can't add to Photos, so the recording is in the Files app instead: Iris › \(folder).")
     }
 
     /// Moves the video into the app's folder in the Files app.
@@ -250,7 +250,7 @@ final class ScreenRecording {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = "Z-Browser \(formatter.string(from: .now))"
+        let name = "Iris \(formatter.string(from: .now))"
         var target = directory.appendingPathComponent("\(name).mp4")
         var number = 2
         while manager.fileExists(atPath: target.path) {
@@ -1048,10 +1048,8 @@ struct ScreenRecordingMenuRows: View {
         let isOn = recording.isRecording || recording.isStarting
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: isOn ? "record.circle.fill" : "record.circle")
-                    .font(.system(size: 16, weight: .semibold))
+                MenuRowIcon(systemName: isOn ? "record.circle.fill" : "record.circle", isOn: isOn)
                     .foregroundStyle(recording.isRecording ? Color.red : Color.primary)
-                    .frame(width: 24)
                     .contentTransition(.symbolEffect(.replace))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Record screen")
@@ -1062,7 +1060,7 @@ struct ScreenRecordingMenuRows: View {
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.6))
                     } else {
-                        Text("Only Z-Browser, smoother than iOS's recorder")
+                        Text("Only Iris, smoother than iOS's recorder")
                             .zenFont(13, design: .rounded)
                             .foregroundStyle(Color.primary.opacity(0.6))
                             .fixedSize(horizontal: false, vertical: true)
@@ -1080,24 +1078,21 @@ struct ScreenRecordingMenuRows: View {
 
             if !isOn {
                 HStack(spacing: 12) {
-                    Image(systemName: recording.includesMicrophone ? "mic.fill" : "mic.slash")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: recording.includesMicrophone ? "mic.fill" : "mic.slash", isOn: recording.includesMicrophone, small: true)
                         .contentTransition(.symbolEffect(.replace))
                     Text("Include microphone")
                         .zenFont(15, weight: .medium, design: .rounded)
                     Spacer(minLength: 8)
                     Toggle("Include microphone", isOn: $recording.includesMicrophone)
                         .labelsHidden()
-                        .tint(ink)
+                        .tint(Palette.switchTint(ink: ink))
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
 
                 HStack(spacing: 12) {
-                    Image(systemName: recording.includesCallSound ? "phone.fill" : "phone")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: recording.includesCallSound ? "phone.fill" : "phone", isOn: recording.includesCallSound, small: true)
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Include call sound")
@@ -1110,15 +1105,14 @@ struct ScreenRecordingMenuRows: View {
                     Spacer(minLength: 8)
                     Toggle("Include call sound", isOn: $recording.includesCallSound)
                         .labelsHidden()
-                        .tint(ink)
+                        .tint(Palette.switchTint(ink: ink))
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
 
                 HStack(spacing: 12) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24)
+                    MenuRowIcon(systemName: "slider.horizontal.3", small: true)
                     Text("Quality")
                         .zenFont(15, weight: .medium, design: .rounded)
                     Spacer(minLength: 8)
@@ -1149,6 +1143,7 @@ struct ScreenRecordingMenuRows: View {
                 }
                 .foregroundStyle(Color.primary)
                 .frame(minHeight: 44)
+                .padding(.leading, MenuRowIcon.childIndent)
             }
         }
     }

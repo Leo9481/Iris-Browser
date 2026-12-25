@@ -3,34 +3,60 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
+/// The app's colours, from the theme chosen in Settings › Appearance
+/// (`AppTheme`). Reading any of them inside a view's body makes that view
+/// redraw when the theme changes.
 enum Palette {
-    static func coral(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 163 / 255, green: 204 / 255, blue: 198 / 255)
-            : Color(red: 38 / 255, green: 69 / 255, blue: 64 / 255)
+    static var theme: AppTheme { ThemeStore.shared.theme }
+
+    static func tokens(_ scheme: ColorScheme) -> ThemeTokens { theme.tokens(scheme) }
+
+    /// The brand colour: the theme's accent (Classic's teal).
+    static func coral(_ scheme: ColorScheme) -> Color { tokens(scheme).accent }
+
+    static func accent(_ scheme: ColorScheme) -> Color { tokens(scheme).accent }
+    static func accentSecondary(_ scheme: ColorScheme) -> Color { tokens(scheme).accent2 }
+    static func accentSoft(_ scheme: ColorScheme) -> Color { tokens(scheme).accentSoft }
+    static func liftStrong(_ scheme: ColorScheme) -> Color { tokens(scheme).liftStrong }
+    static func separator(_ scheme: ColorScheme) -> Color { tokens(scheme).separator }
+
+    /// The accent's soft glow under a selected card. None in Classic.
+    static func glow(_ scheme: ColorScheme) -> Color {
+        theme.isClassic ? .clear : tokens(scheme).accent.opacity(scheme == .dark ? 0.34 : 0.22)
     }
 
-    /// The normal surface for chrome, sheets and pages: a very light cool
-    /// white. The warmer `paper` below stays the base of an empty space.
-    static func background(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255)
-            : Color(red: 250 / 255, green: 247 / 255, blue: 241 / 255)
+    /// A menu switch: Classic keeps the [ink] it was given (a private page
+    /// has its own); the Iris themes use the accent, resolved for whatever
+    /// appearance the switch is drawn in.
+    static func switchTint(ink: Color) -> Color {
+        let theme = theme
+        guard !theme.isClassic else { return ink }
+        return Color(uiColor: UIColor { traits in
+            UIColor(theme.tokens(traits.userInterfaceStyle == .dark ? .dark : .light).accent)
+        })
     }
+
+    /// The main call to action (the overview's +): the accent running into
+    /// the second accent. Classic keeps the plain lift.
+    static func ctaFill(_ scheme: ColorScheme) -> AnyShapeStyle {
+        theme.isClassic
+            ? AnyShapeStyle(lift(scheme))
+            : AnyShapeStyle(LinearGradient(
+                colors: [accent(scheme), accentSecondary(scheme)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ))
+    }
+
+    /// The normal surface for chrome, sheets and pages. The `paper` below
+    /// stays the base of an empty space.
+    static func background(_ scheme: ColorScheme) -> Color { tokens(scheme).background }
 
     /// The paper base under a space. A space without its own colour shows
-    /// this warm tone; everything else uses `background` above.
-    static func paper(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255)
-            : Color(red: 243 / 255, green: 236 / 255, blue: 230 / 255)
-    }
+    /// this tone; everything else uses `background` above.
+    static func paper(_ scheme: ColorScheme) -> Color { tokens(scheme).paper }
 
-    static func ink(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 243 / 255, green: 236 / 255, blue: 230 / 255)
-            : Color(red: 46 / 255, green: 46 / 255, blue: 46 / 255)
-    }
+    static func ink(_ scheme: ColorScheme) -> Color { tokens(scheme).ink }
 
     /// Foreground for content placed on top of `coral` (the brand capsule):
     /// paper on the dark light-mode brand, near-black on the light dark-mode
@@ -41,11 +67,7 @@ enum Palette {
             : Color(red: 243 / 255, green: 236 / 255, blue: 230 / 255)
     }
 
-    static func lift(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color.white.opacity(0.07)
-            : Color.black.opacity(0.06)
-    }
+    static func lift(_ scheme: ColorScheme) -> Color { tokens(scheme).lift }
 
     /// Continuous corner on the lift tiles. 16pt on a 44pt side is large
     /// enough to read as a squircle, and still leaves a flat edge.
@@ -65,20 +87,18 @@ enum Palette {
 extension View {
     /// Flat hairline for lift surfaces: the same dark line in Light and Dark
     /// Mode. Stays inside the shape so neighboring tiles do not share an edge.
+    /// The Iris themes draw it as glass: a brighter line along the top edge
+    /// fading into the theme's rim.
     func glassRim(cornerRadius: CGFloat, opacity: Double = Palette.rimOpacity) -> some View {
         overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.black.opacity(opacity), lineWidth: Palette.rimWidth)
-                .allowsHitTesting(false)
+            RimStroke(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), opacity: opacity)
         }
     }
 
     /// Same hairline on a pill. Capsules are the other lift shape in the app.
     func glassRimCapsule() -> some View {
         overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(Color.black.opacity(Palette.rimOpacity), lineWidth: Palette.rimWidth)
-                .allowsHitTesting(false)
+            RimStroke(shape: Capsule(style: .continuous), opacity: Palette.rimOpacity)
         }
     }
 
@@ -104,6 +124,31 @@ extension View {
             .scaleEffect(reduceMotion || !isPressed ? 1 : 0.94)
             .opacity(isPressed ? 0.58 : 1)
             .animation(.easeOut(duration: reduceMotion ? 0.01 : 0.08), value: isPressed)
+    }
+}
+
+/// The rim itself: Classic's flat dark line, or the Iris glass edge.
+private struct RimStroke<S: InsettableShape>: View {
+    let shape: S
+    let opacity: Double
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Group {
+            if Palette.theme.isClassic {
+                shape.strokeBorder(Color.black.opacity(opacity), lineWidth: Palette.rimWidth)
+            } else {
+                let tokens = Palette.tokens(scheme)
+                shape.strokeBorder(
+                    LinearGradient(colors: [tokens.rimTop, tokens.rim], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.75
+                )
+                // A caller asking for a fainter rim than the default gets
+                // it here too.
+                .opacity(min(1, opacity / Palette.rimOpacity))
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

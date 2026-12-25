@@ -58,7 +58,7 @@ struct ShareChoiceView: View {
                     .tint(Palette.coral(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .noLink:
-                status(title: "No link to share", detail: "Z-Browser takes web links.", systemImage: nil)
+                status(title: "No link to share", detail: "Iris takes web links.", systemImage: nil)
             case .choose:
                 choices
             case .devices:
@@ -92,7 +92,7 @@ struct ShareChoiceView: View {
             header
             Spacer()
             VStack(spacing: 12) {
-                primaryButton("Open in Z-Browser", systemImage: "safari") { open() }
+                primaryButton("Open in Iris", systemImage: "safari") { open() }
                 secondaryButton("Send to device", systemImage: "laptopcomputer.and.arrow.down") {
                     phase = .devices
                     Task { await loadDevices() }
@@ -143,7 +143,7 @@ struct ShareChoiceView: View {
     /// iOS would not open the app from here: the link waits for it.
     private func keepForLater(_ url: URL) {
         PendingOpens.add(url)
-        phase = .done(String(localized: "Opens next time you open Z-Browser"))
+        phase = .done(String(localized: "Opens next time you open Iris"))
         finishSoon()
     }
 

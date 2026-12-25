@@ -627,7 +627,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             return WebExtensionMenuItem(
                 id: item.id,
                 title: label,
-                icon: action.icon(for: CGSize(width: 24, height: 24)),
+                // Drawn at 28 pt in the menu's extension row.
+                icon: action.icon(for: CGSize(width: 32, height: 32)),
                 badge: action.badgeText,
                 isEnabled: action.isEnabled
             )
@@ -784,8 +785,8 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         var fromWebKit: [ExtensionErrorEntry] = []
         var seen = Set<String>()
         for (index, visit) in (siteVisits[id] ?? []).reversed().enumerated() {
-            fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Z-Browser", message: visit.message))
-            seen.insert("Z-Browser|\(visit.message)")
+            fromWebKit.append(ExtensionErrorEntry(id: -1000 - index, time: visit.time, place: "Iris", message: visit.message))
+            seen.insert("Iris|\(visit.message)")
         }
         func addWebKit(_ place: String, _ message: String) {
             guard !message.isEmpty, seen.insert("\(place)|\(message)").inserted else { return }
@@ -816,11 +817,11 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
             for line in live { seen.insert("\(line.place)|\(line.message)") }
             if let saved = SavedExtensionLog.load(for: id) {
                 let time = saved.savedAt.formatted(date: .abbreviated, time: .standard)
-                shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Z-Browser",
+                shown.insert(ExtensionErrorEntry(id: -998, time: saved.savedAt, place: "Iris",
                     message: "the lines below this one were saved at \(time)"), at: shown.count)
                 shown += saved.entries.filter { seen.insert("\($0.place)|\($0.message)").inserted }
             }
-            shown.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Z-Browser",
+            shown.insert(ExtensionErrorEntry(id: -999, time: Date(), place: "Iris",
                 message: "couldn\u{2019}t read the extension\u{2019}s own log: its pages don\u{2019}t answer (busy or stuck)"), at: 0)
             return .entries(shown)
         case .ran(let result): value = result
@@ -1477,7 +1478,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         guard let item = store.item(id), item.enabled else { return }
         lastBeat[id] = nil
         SavedExtensionLog.appendLive(
-            place: "Z-Browser",
+            place: "Iris",
             message: "Turned off: its background stopped answering for over \(Int(Self.silenceLimit)) seconds, which keeps the phone busy and warm.",
             time: Date(),
             for: id
@@ -1523,7 +1524,7 @@ final class WebExtensionHost: NSObject, WKWebExtensionControllerDelegate {
         let recent = beats.suffix(5)
         let share = Int(min(100, recent.reduce(0) { $0 + $1.busy } / 500))
         SavedExtensionLog.appendLive(
-            place: "Z-Browser",
+            place: "Iris",
             message: "Busy \(share)% of the last 50 seconds, with \(recent.reduce(0) { $0 + $1.lines }) log lines: asked whether to turn it off.",
             time: Date(),
             for: id

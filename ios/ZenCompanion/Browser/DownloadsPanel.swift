@@ -215,13 +215,13 @@ private struct DownloadsPanelList: View {
                 } footer: {
                     if #available(iOS 26.0, *) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Unfinished downloads pick up where they left off, even after Z-Browser quits. They keep going after you leave the app, with their progress on the Lock Screen; if iOS stops them, they resume when you come back. Removing a finished download from the list keeps the file.")
+                            Text("Unfinished downloads pick up where they left off, even after Iris quits. They keep going after you leave the app, with their progress on the Lock Screen; if iOS stops them, they resume when you come back. Removing a finished download from the list keeps the file.")
                             if let problem = DownloadBackgroundTask.shared.problem {
                                 Text("iOS didn\u{2019}t allow downloads to keep going in the background: \(problem)")
                             }
                         }
                     } else {
-                        Text("Unfinished downloads pick up where they left off, even after Z-Browser quits. Leaving the app pauses them after a short while; they resume when you come back. Removing a finished download from the list keeps the file.")
+                        Text("Unfinished downloads pick up where they left off, even after Iris quits. Leaving the app pauses them after a short while; they resume when you come back. Removing a finished download from the list keeps the file.")
                     }
                 }
             }

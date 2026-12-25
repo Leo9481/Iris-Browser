@@ -63,7 +63,7 @@ final class BrowserDownloadFolder {
     }
 
     nonisolated static var appFolderName: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Z-Browser"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Iris"
     }
 
     /// Files' folder picker (UIKit's: SwiftUI's importer shows the folder
